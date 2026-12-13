@@ -9,7 +9,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Vehicle } from '../types';
-import { downloadAuthenticatedFile } from '../utils/api';
 import {
   formatDateFR,
   getStatusDotBgClass,
@@ -86,18 +85,13 @@ export function VehiclesListView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() =>
-              downloadAuthenticatedFile('/api/export-excel', 'visites_techniques.xlsx').catch(
-                () => {}
-              )
-            }
+          <a
+            href="/api/export-excel"
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
             <Download className="w-4 h-4 text-slate-500" />
             Exporter en Excel
-          </button>
+          </a>
           <button
             type="button"
             onClick={onAdd}

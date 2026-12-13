@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarCheck2, MessageCircle } from 'lucide-react';
 import type { FleetNotification, HistoryLog, Vehicle } from '../types';
-import { apiFetch } from '../utils/api';
 import { formatDateFR, formatDateTimeFR, getTriggerLabel } from '../utils/format';
 
 interface HistoryViewProps {
@@ -29,7 +28,7 @@ export function HistoryView({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    apiFetch('/api/notifications')
+    fetch('/api/notifications')
       .then((res) => res.json())
       .then((data) => {
         if (!cancelled) {

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bell, Database, Download, RefreshCw, Save, Volume2 } from 'lucide-react';
 import type { AppSettings, BackupEntry, CasablancaTime } from '../types';
-import { apiFetch, downloadAuthenticatedFile } from '../utils/api';
 import { formatBytes, formatDateTimeFR } from '../utils/format';
 
 interface SettingsViewProps {
@@ -36,7 +35,7 @@ export function SettingsView({
   );
 
   const loadBackups = () => {
-    apiFetch('/api/backups')
+    fetch('/api/backups')
       .then((res) => res.json())
       .then((data) => setBackups(data.backups || []))
       .catch(() => {});
@@ -59,7 +58,7 @@ export function SettingsView({
     setSaving(true);
     setSaveMessage(null);
     try {
-      const res = await apiFetch('/api/settings', {
+      const res = await fetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -83,7 +82,7 @@ export function SettingsView({
   const handleCreateBackup = async () => {
     setCreatingBackup(true);
     try {
-      const res = await apiFetch('/api/backups', { method: 'POST' });
+      const res = await fetch('/api/backups', { method: 'POST' });
       if (res.ok) {
         loadBackups();
       }
@@ -270,18 +269,13 @@ export function SettingsView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                downloadAuthenticatedFile('/api/export-excel', 'visites_techniques.xlsx').catch(
-                  () => {}
-                )
-              }
+            <a
+              href="/api/export-excel"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
             >
               <Download className="w-4 h-4 text-slate-500" />
               Exporter Excel (.xlsx)
-            </button>
+            </a>
             <button
               type="button"
               disabled={creatingBackup}
@@ -324,19 +318,13 @@ export function SettingsView({
                       {formatBytes(b.size_bytes)}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadAuthenticatedFile(
-                            `/api/backups/${encodeURIComponent(b.filename)}/download`,
-                            b.filename
-                          ).catch(() => {})
-                        }
+                      <a
+                        href={`/api/backups/${encodeURIComponent(b.filename)}/download`}
                         className="inline-flex items-center gap-1 text-blue-700 hover:underline font-medium"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Télécharger (.db)
-                      </button>
+                      </a>
                     </td>
                   </tr>
                 ))}

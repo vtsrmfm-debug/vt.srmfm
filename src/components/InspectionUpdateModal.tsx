@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, CheckCircle2, MessageCircle, X } from 'lucide-react';
 import type { FleetNotification, Vehicle } from '../types';
-import { apiFetch } from '../utils/api';
 import { calculateNextInspectionDate, formatDateFR, getTriggerLabel } from '../utils/format';
 
 export type ModalStep =
@@ -73,7 +72,7 @@ export function InspectionUpdateModal({
     if (initialStep === 'relance_non') {
       setStep('relance_non');
       setSubmitting(true);
-      apiFetch(`/api/vehicles/${vehicle.id}/relance`, {
+      fetch(`/api/vehicles/${vehicle.id}/relance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -117,7 +116,7 @@ export function InspectionUpdateModal({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/vehicles/${vehicle.id}/update-inspection`, {
+      const res = await fetch(`/api/vehicles/${vehicle.id}/update-inspection`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -149,7 +148,7 @@ export function InspectionUpdateModal({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/vehicles/${vehicle.id}/relance`, {
+      const res = await fetch(`/api/vehicles/${vehicle.id}/relance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -176,7 +175,7 @@ export function InspectionUpdateModal({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/vehicles/${vehicle.id}/relance`, {
+      const res = await fetch(`/api/vehicles/${vehicle.id}/relance`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -207,7 +206,7 @@ export function InspectionUpdateModal({
     setSubmitting(true);
     setError(null);
     try {
-      await apiFetch(`/api/notifications/${notification.id}/action`, {
+      await fetch(`/api/notifications/${notification.id}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'whatsapp_sent' }),

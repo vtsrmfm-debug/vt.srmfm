@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, CalendarCheck2, Menu, MessageCircle, Volume2, X } from 'lucide-react';
 import { InspectionUpdateModal, type ModalStep } from './components/InspectionUpdateModal';
-import { LoginPage } from './components/LoginPage';
 import { Sidebar } from './components/Sidebar';
 import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { DeleteConfirmModal, VehicleModal } from './components/VehicleModal';
@@ -13,7 +12,6 @@ import type {
   NavSection,
   Vehicle,
 } from './types';
-import { apiFetch, getAuthToken, setAuthToken, setOnUnauthorized } from './utils/api';
 import { playAlertChime, showDesktopNotification, unlockAudio } from './utils/audio';
 import { formatDateFR, getTriggerLabel } from './utils/format';
 import { DashboardView } from './views/DashboardView';
@@ -44,7 +42,6 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export default function App() {
-  const [authUser, setAuthUser] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -101,7 +98,7 @@ export default function App() {
       setAudioNeedsUnlock(false);
       await Promise.all(
         unplayed.map((n) =>
-          apiFetch(`/api/notifications/${n.id}/action`, {
+          fetch(`/api/notifications/${n.id}/action`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'sound_played' }),
@@ -113,32 +110,9 @@ export default function App() {
     }
   }, []);
 
-  const handleLogout = useCallback(() => {
-    apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setAuthToken(null);
-    setAuthUser(null);
-    setVehicles([]);
-    setPendingNotifications([]);
-    setStats(DEFAULT_STATS);
-    setDetailVehicleId(null);
-    setInspectionModalState((prev) => ({ ...prev, open: false }));
-  }, []);
-
-  useEffect(() => {
-    setOnUnauthorized(() => {
-      setAuthToken(null);
-      setAuthUser(null);
-      setVehicles([]);
-      setPendingNotifications([]);
-      setStats(DEFAULT_STATS);
-    });
-    return () => setOnUnauthorized(null);
-  }, []);
-
   const fetchDashboard = useCallback(async (): Promise<FleetNotification[]> => {
-    if (!getAuthToken()) return [];
     try {
-      const res = await apiFetch('/api/dashboard');
+      const res = await fetch('/api/dashboard');
       if (!res.ok) return [];
       const data = await res.json();
       setNow(data.now);
@@ -160,61 +134,43 @@ export default function App() {
   }, [triggerSoundForUnplayed]);
 
   useEffect(() => {
-    if (authUser) {
-      fetchDashboard();
-    }
-  }, [authUser, fetchDashboard]);
+    fetchDashboard();
+  }, [fetchDashboard]);
 
   // Real-time Server-Sent Events subscription for 09:00 / 15:00 server scheduler triggers
   useEffect(() => {
-    if (!authUser) return;
-    let cancelled = false;
-    let es: EventSource | null = null;
+    const es = new EventSource('/api/events');
 
-    (async () => {
+    es.addEventListener('notifications_created', (event) => {
       try {
-        const res = await apiFetch('/api/auth/sse-ticket', { method: 'POST' });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { ticket?: string };
-        if (!data.ticket || cancelled) return;
-
-        es = new EventSource(`/api/events?ticket=${encodeURIComponent(data.ticket)}`);
-
-        es.addEventListener('notifications_created', (event) => {
-          try {
-            const payload = JSON.parse((event as MessageEvent).data) as {
-              notifications?: FleetNotification[];
-            };
-            const createdList = payload.notifications || [];
-            if (createdList.length > 0) {
-              setDismissedBanner(false);
-              for (const n of createdList) {
-                showDesktopNotification(`Visite technique · ${n.matricule}`, n.motif);
-              }
-              fetchDashboard();
-            }
-          } catch {
-            fetchDashboard();
+        const payload = JSON.parse((event as MessageEvent).data) as {
+          notifications?: FleetNotification[];
+        };
+        const createdList = payload.notifications || [];
+        if (createdList.length > 0) {
+          setDismissedBanner(false);
+          for (const n of createdList) {
+            showDesktopNotification(`Visite technique · ${n.matricule}`, n.motif);
           }
-        });
-
-        es.addEventListener('vehicle_updated', () => {
           fetchDashboard();
-        });
-
-        es.addEventListener('vehicles_imported', () => {
-          fetchDashboard();
-        });
+        }
       } catch {
-        // Ignore transient SSE ticket errors
+        fetchDashboard();
       }
-    })();
+    });
+
+    es.addEventListener('vehicle_updated', () => {
+      fetchDashboard();
+    });
+
+    es.addEventListener('vehicles_imported', () => {
+      fetchDashboard();
+    });
 
     return () => {
-      cancelled = true;
-      es?.close();
+      es.close();
     };
-  }, [authUser, fetchDashboard]);
+  }, [fetchDashboard]);
 
   const handleUnlockAndTestSound = async () => {
     await unlockAudio();
@@ -249,7 +205,7 @@ export default function App() {
     action: 'whatsapp_sent' | 'dismiss',
     fromQueue = false
   ) => {
-    await apiFetch(`/api/notifications/${notificationId}/action`, {
+    await fetch(`/api/notifications/${notificationId}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
@@ -274,7 +230,7 @@ export default function App() {
     if (!deletingVehicle) return;
     setDeletingBusy(true);
     try {
-      const res = await apiFetch(`/api/vehicles/${deletingVehicle.id}`, {
+      const res = await fetch(`/api/vehicles/${deletingVehicle.id}`, {
         method: 'DELETE',
       });
       if (res.ok) {
@@ -290,7 +246,7 @@ export default function App() {
   };
 
   const handleRunSchedulerNow = async () => {
-    await apiFetch('/api/scheduler/run', { method: 'POST' });
+    await fetch('/api/scheduler/run', { method: 'POST' });
     await fetchDashboard();
   };
 
@@ -331,18 +287,6 @@ export default function App() {
     settings: 'Paramètres',
   };
 
-  if (!authUser) {
-    return (
-      <LoginPage
-        onLoginSuccess={(token, username) => {
-          setAuthToken(token);
-          setLoading(true);
-          setAuthUser(username);
-        }}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
@@ -350,8 +294,6 @@ export default function App() {
         onSelect={setActiveSection}
         counts={sidebarCounts}
         companyName={settings.company_name}
-        authUsername={authUser}
-        onLogout={handleLogout}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />

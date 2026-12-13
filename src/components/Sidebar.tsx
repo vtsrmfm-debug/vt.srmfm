@@ -4,7 +4,6 @@ import {
   ClockAlert,
   FileSpreadsheet,
   LayoutDashboard,
-  LogOut,
   Settings,
   Truck,
   X,
@@ -21,8 +20,6 @@ interface SidebarProps {
     unreadNotifications: number;
   };
   companyName: string;
-  authUsername: string;
-  onLogout: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -32,8 +29,6 @@ export function Sidebar({
   onSelect,
   counts,
   companyName,
-  authUsername,
-  onLogout,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -140,24 +135,9 @@ export function Sidebar({
         })}
       </nav>
 
-      <div className="px-4 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-3 shrink-0">
-        <div className="px-1 space-y-0.5">
-          <div className="font-medium text-slate-700">Planification active</div>
-          <div>Rappels 09h00 et 15h00 · Africa/Casablanca</div>
-        </div>
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 px-1">
-          <span className="font-mono-tabular font-medium text-slate-700 truncate">
-            {authUsername}
-          </span>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Déconnexion
-          </button>
-        </div>
+      <div className="px-5 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-1 shrink-0">
+        <div className="font-medium text-slate-700">Planification active</div>
+        <div>Rappels 09h00 et 15h00 · Africa/Casablanca</div>
       </div>
     </div>
   );

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarCheck2, MessageCircle, Pencil, X } from 'lucide-react';
 import type { FleetNotification, HistoryLog, Vehicle } from '../types';
-import { apiFetch } from '../utils/api';
 import {
   formatDateFR,
   formatDateTimeFR,
@@ -35,7 +34,7 @@ export function VehicleDetailDrawer({
     }
     let cancelled = false;
     setLoading(true);
-    apiFetch(`/api/vehicles/${vehicleId}`)
+    fetch(`/api/vehicles/${vehicleId}`)
       .then((res) => res.json())
       .then((data) => {
         if (!cancelled && data.vehicle) {

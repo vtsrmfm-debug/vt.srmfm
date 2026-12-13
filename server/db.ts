@@ -75,26 +75,11 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-
   CREATE INDEX IF NOT EXISTS idx_vehicles_prochaine ON vehicles(prochaine_visite);
   CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status);
   CREATE INDEX IF NOT EXISTS idx_notifications_vehicle ON notifications(vehicle_id);
   CREATE INDEX IF NOT EXISTS idx_history_vehicle ON history_logs(vehicle_id);
 `);
-
-db.prepare(
-  'INSERT OR IGNORE INTO users (username, password_hash, created_at) VALUES (?, ?, ?)'
-).run(
-  'vt.srmfm',
-  '2f104080783cea74ef44ca58a7980aad:a31d216336d832a56b47e975dce3a72a08abb187ed1fc15e41fe2409b1c429f3aa1533bc5c92837e928d68f7c1d2fad8982499c56fb4de361b1a7c2422736781',
-  getCasablancaNow().iso
-);
 
 // Safe migration for treatment audit columns on notifications
 const notifColumns = db

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Vehicle } from '../types';
-import { apiFetch } from '../utils/api';
 import { calculateNextInspectionDate, formatDateFR } from '../utils/format';
 
 interface VehicleModalProps {
@@ -55,7 +54,7 @@ export function VehicleModal({ open, vehicle, onClose, onSaved }: VehicleModalPr
     try {
       const url = vehicle ? `/api/vehicles/${vehicle.id}` : '/api/vehicles';
       const method = vehicle ? 'PUT' : 'POST';
-      const res = await apiFetch(url, {
+      const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

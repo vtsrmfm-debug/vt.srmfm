@@ -4,19 +4,6 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import {
-  type AuthenticatedRequest,
-  authenticateUser,
-  checkLoginRateLimit,
-  consumeSseTicket,
-  createSessionToken,
-  createSseTicket,
-  extractBearerToken,
-  recordLoginAttempt,
-  requireAuth,
-  revokeSessionToken,
-  verifySessionToken,
-} from './server/auth.ts';
-import {
   createDatabaseBackup,
   db,
   getAllSettings,
@@ -107,67 +94,10 @@ function enrichNotification(n: NotificationRow, settings: Record<string, string>
 
 export function createApp() {
   const app = express();
-  app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
 
-  // Authentication endpoints (public login, authenticated session/logout/ticket)
-  app.post('/api/auth/login', (req: Request, res: Response) => {
-    const clientIp = String(req.ip || req.socket.remoteAddress || 'unknown');
-    if (!checkLoginRateLimit(clientIp)) {
-      res.status(429).json({
-        error: 'Trop de tentatives de connexion. Veuillez patienter quelques minutes.',
-      });
-      return;
-    }
-
-    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!username || !password) {
-      res.status(400).json({
-        error: 'Veuillez saisir votre nom d’utilisateur et votre mot de passe.',
-      });
-      return;
-    }
-
-    const valid = authenticateUser(username, password);
-    recordLoginAttempt(clientIp, valid);
-
-    if (!valid) {
-      res.status(401).json({
-        error: 'Nom d’utilisateur ou mot de passe incorrect.',
-      });
-      return;
-    }
-
-    const token = createSessionToken(username);
-    res.json({ token, username });
-  });
-
-  app.post('/api/auth/logout', requireAuth, (req: Request, res: Response) => {
-    revokeSessionToken(extractBearerToken(req));
-    res.json({ loggedOut: true });
-  });
-
-  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    res.json({ username: req.authUser });
-  });
-
-  app.post('/api/auth/sse-ticket', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-    const ticket = createSseTicket(req.authUser || 'user');
-    res.json({ ticket });
-  });
-
-  // SSE endpoint for real-time server-triggered notifications (Bearer or single-use ticket)
+  // SSE endpoint for real-time server-triggered notifications
   app.get('/api/events', (req: Request, res: Response) => {
-    const bearerUser = verifySessionToken(extractBearerToken(req));
-    const ticketParam = typeof req.query.ticket === 'string' ? req.query.ticket : null;
-    const ticketUser = bearerUser ? null : consumeSseTicket(ticketParam);
-    if (!bearerUser && !ticketUser) {
-      res.status(401).json({ error: 'Authentification requise.' });
-      return;
-    }
-
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -175,9 +105,6 @@ export function createApp() {
     res.write(`event: connected\ndata: ${JSON.stringify({ now: getCasablancaNow() })}\n\n`);
     addSseClient(res);
   });
-
-  // Require valid authentication for all remaining /api/* endpoints
-  app.use('/api', requireAuth);
 
   // Dashboard summary & full state bootstrap
   app.get('/api/dashboard', (_req: Request, res: Response) => {

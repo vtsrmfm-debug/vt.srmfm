@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, Upload, AlertCircle } from 'lucide-react';
-import { apiFetch, downloadAuthenticatedFile } from '../utils/api';
 import { formatDateFR } from '../utils/format';
 
 interface ParsedRow {
@@ -43,7 +42,7 @@ export function ExcelImportView({ onImported }: ExcelImportViewProps) {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await apiFetch('/api/import-excel?mode=preview', {
+      const res = await fetch('/api/import-excel?mode=preview', {
         method: 'POST',
         body: formData,
       });
@@ -69,7 +68,7 @@ export function ExcelImportView({ onImported }: ExcelImportViewProps) {
     try {
       const formData = new FormData();
       formData.append('file', selectedFile);
-      const res = await apiFetch('/api/import-excel?mode=commit', {
+      const res = await fetch('/api/import-excel?mode=commit', {
         method: 'POST',
         body: formData,
       });
@@ -102,19 +101,13 @@ export function ExcelImportView({ onImported }: ExcelImportViewProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            downloadAuthenticatedFile(
-              '/api/export-template',
-              'modele_import_vehicules.xlsx'
-            ).catch(() => {})
-          }
+        <a
+          href="/api/export-template"
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap self-start sm:self-auto"
         >
           <Download className="w-4 h-4 text-slate-500" />
           Télécharger le modèle Excel (.xlsx)
-        </button>
+        </a>
       </div>
 
       {/* Expected columns info */}
