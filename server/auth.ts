@@ -61,13 +61,13 @@ export function authenticateUser(username: string, password: string): boolean {
   const envPass = process.env.AUTH_PASSWORD;
   if (envUser && envPass) {
     return (
-      constantTimeStringEqual(cleanUser, envUser) &&
+      constantTimeStringEqual(cleanUser.toLowerCase(), envUser.toLowerCase()) &&
       constantTimeStringEqual(password, envPass)
     );
   }
 
   const row = db
-    .prepare('SELECT username, password_hash FROM users WHERE username = ?')
+    .prepare('SELECT username, password_hash FROM users WHERE LOWER(username) = LOWER(?)')
     .get(cleanUser) as { username: string; password_hash: string } | undefined;
 
   if (!row) {

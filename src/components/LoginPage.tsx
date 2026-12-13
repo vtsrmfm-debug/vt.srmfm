@@ -30,9 +30,16 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           password,
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setError(
+          'Le serveur est en cours de démarrage ou momentanément indisponible. Veuillez actualiser et réessayer.'
+        );
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.token) {
-        setError(data.error || 'Identifiants invalides. Veuillez réessayer.');
+        setError(data.error || 'Nom d’utilisateur ou mot de passe incorrect.');
         return;
       }
       onLoginSuccess(data.token, data.username);
