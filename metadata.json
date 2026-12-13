@@ -1,0 +1,6 @@
+{
+  "name": "FlotteContrôle — Gestion des Visites Techniques",
+  "description": "Application professionnelle de suivi automatique des visites techniques des véhicules de service, rappels programmés et relances WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
