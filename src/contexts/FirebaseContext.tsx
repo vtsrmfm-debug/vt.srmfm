@@ -267,6 +267,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         // User dismissed popup intentionally
       } else if (code === 'auth/popup-blocked') {
         setSyncError('La fenêtre de connexion Google a été bloquée par le navigateur.');
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setSyncError(
+          `Domaine non autorisé (${host}) : ajoutez ce domaine dans Firebase Console → Authentication → Settings → Authorized domains.`
+        );
       } else {
         setSyncError(
           err instanceof Error ? err.message : 'Échec de la connexion Google Firebase.'

@@ -22,6 +22,7 @@ import { Sidebar } from './components/Sidebar';
 import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { DeleteConfirmModal, VehicleModal } from './components/VehicleModal';
 import { useFirebase } from './contexts/FirebaseContext';
+import { firebaseConfig } from './firebase';
 import type {
   AppSettings,
   CasablancaTime,
@@ -609,15 +610,27 @@ export default function App() {
 
         {syncError && (
           <div className="bg-red-50 border-b border-red-200 px-4 sm:px-8 py-2">
-            <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 text-xs text-red-800">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-red-800">
               <span>Synchronisation Firebase : {syncError}</span>
-              <button
-                type="button"
-                onClick={() => void forceFullSync()}
-                className="font-semibold underline hover:text-red-950 shrink-0"
-              >
-                Réessayer
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {syncError.includes('Domaine non autorisé') && (
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold underline hover:text-red-950"
+                  >
+                    Autoriser dans Firebase Console
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void forceFullSync()}
+                  className="font-semibold underline hover:text-red-950 shrink-0"
+                >
+                  Réessayer
+                </button>
+              </div>
             </div>
           </div>
         )}
