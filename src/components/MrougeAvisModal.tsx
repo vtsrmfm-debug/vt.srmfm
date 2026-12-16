@@ -226,14 +226,14 @@ export function MrougeAvisModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mrouge-avis-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-xl">
+      <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 rounded-t-xl shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <FileText className="w-5 h-5 text-slate-800" />
@@ -420,7 +420,7 @@ export function MrougeAvisModal({
                     key={q.quote_number}
                     className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 flex flex-col"
                   >
-                    <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between">
+                    <div className="bg-[#0B1220] text-white px-4 py-2.5 flex items-center justify-between">
                       <span className="text-xs font-bold tracking-wide">
                         DEVIS N° {q.quote_number}
                       </span>

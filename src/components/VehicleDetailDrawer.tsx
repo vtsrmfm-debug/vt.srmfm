@@ -56,10 +56,10 @@ export function VehicleDetailDrawer({
   if (!vehicleId) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[2px]" role="dialog" aria-modal="true">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 flex flex-col shadow-xl">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
+      <div className="animate-drawer-in relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 flex flex-col shadow-2xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 shrink-0">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
               {vehicle ? `Fiche véhicule · ${vehicle.matricule}` : 'Chargement...'}

@@ -29,7 +29,7 @@ export function PendingUpdatesView({
       </div>
 
       {pendingVehicles.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-12 text-center text-sm text-slate-500">
           Aucun véhicule n’est en attente de mise à jour des dates.
         </div>
       ) : (
@@ -37,24 +37,22 @@ export function PendingUpdatesView({
           {pendingVehicles.map((v) => (
             <div
               key={v.id}
-              className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+              className="bg-white border border-slate-200/90 rounded-xl p-5 space-y-4"
             >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <span className="font-semibold text-red-700">
-                      Mise à jour des informations du véhicule
+                    <span className="font-semibold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
+                      Mise à jour requise
                     </span>
-                    <span aria-hidden="true">·</span>
                     <button
                       type="button"
                       onClick={() => onSelectVehicle(v.id)}
-                      className="font-mono-tabular font-bold text-slate-900 hover:text-blue-700 hover:underline"
+                      className="font-mono-tabular font-bold text-slate-900 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 px-2 py-0.5 rounded"
                     >
                       {v.matricule}
                     </button>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-slate-700">{v.marque_modele}</span>
+                    <span className="text-slate-700 font-medium">{v.marque_modele}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono-tabular">
                       Échéance du {formatDateFR(v.prochaine_visite)}
@@ -64,7 +62,7 @@ export function PendingUpdatesView({
                         <span aria-hidden="true">·</span>
                         <span>
                           Dernière relance :{' '}
-                          <span className="font-mono-tabular text-amber-700 font-medium">
+                          <span className="font-mono-tabular text-amber-700 font-semibold">
                             {formatDateFR(v.last_relance_date)}
                           </span>
                         </span>

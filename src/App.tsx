@@ -468,7 +468,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#F4F6F9] text-slate-900">
       <Sidebar
         activeSection={activeSection}
         onSelect={(section) => {
@@ -485,23 +485,26 @@ export default function App() {
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/90 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md"
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
               aria-label="Ouvrir le menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="text-sm font-medium text-slate-600 truncate">
-              <span className="text-slate-400 hidden sm:inline">FlotteContrôle / </span>
-              <span className="text-slate-900">{sectionLabels[activeSection]}</span>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="text-slate-400 hidden sm:inline font-medium">FlotteContrôle</span>
+              <span className="text-slate-300 hidden sm:inline">/</span>
+              <span className="font-display font-semibold text-slate-900 truncate">
+                {sectionLabels[activeSection]}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {audioNeedsUnlock && (
               <button
                 type="button"
@@ -518,7 +521,7 @@ export default function App() {
                 type="button"
                 onClick={signInWithGoogle}
                 disabled={signingIn}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 {signingIn ? 'Connexion...' : 'Connecter Firebase'}
@@ -550,7 +553,7 @@ export default function App() {
                   onClick={() => void forceFullSync()}
                   disabled={syncStatus === 'syncing'}
                   title="Synchroniser maintenant avec Firebase"
-                  className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-50 rounded"
+                  className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 disabled:opacity-50 rounded"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -560,7 +563,7 @@ export default function App() {
                   type="button"
                   onClick={() => void signOutUser()}
                   title="Se déconnecter de Firebase"
-                  className="p-1 text-slate-500 hover:text-red-600 rounded"
+                  className="p-1 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
@@ -568,8 +571,10 @@ export default function App() {
             )}
 
             {now && (
-              <div className="hidden sm:block text-xs font-mono-tabular text-slate-500 whitespace-nowrap">
-                {formatDateFR(now.dateStr)} · {now.timeStr} (Casablanca)
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200/90 rounded-lg text-xs font-mono-tabular text-slate-600 whitespace-nowrap">
+                <span>{formatDateFR(now.dateStr)}</span>
+                <span className="text-slate-300">·</span>
+                <span className="font-semibold text-slate-800">{now.timeStr}</span>
               </div>
             )}
           </div>
@@ -577,9 +582,9 @@ export default function App() {
 
         {/* Firebase sign-in / sync status strip */}
         {authReady && !firebaseUser && !dismissedFirebaseBanner && (
-          <div className="bg-slate-900 text-white px-4 sm:px-8 py-2.5">
+          <div className="bg-[#0F172A] text-white px-4 sm:px-8 py-2.5 border-b border-slate-800">
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+              <div className="flex items-center gap-2.5 text-xs sm:text-[13px] text-slate-200">
                 <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
                   Connectez votre compte Google pour synchroniser vos véhicules, réparations et paramètres sur Firebase entre tous vos appareils.
@@ -609,9 +614,9 @@ export default function App() {
         )}
 
         {syncError && (
-          <div className="bg-red-50 border-b border-red-200 px-4 sm:px-8 py-2">
+          <div className="bg-red-50 border-b border-red-200 px-4 sm:px-8 py-2.5">
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-red-800">
-              <span>Synchronisation Firebase : {syncError}</span>
+              <span className="font-medium">Synchronisation Firebase : {syncError}</span>
               <div className="flex items-center gap-3 shrink-0">
                 {syncError.includes('Domaine non autorisé') && (
                   <a
@@ -637,24 +642,26 @@ export default function App() {
 
         {/* Persistent alert banner if active notification exists */}
         {topActiveNotification && !dismissedBanner && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-8 py-3.5">
+          <div className="bg-amber-50/90 border-b border-amber-200/90 px-4 sm:px-8 py-3.5">
             <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
-                <BellRing className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div className="p-1.5 rounded-lg bg-amber-100 text-amber-800 shrink-0 mt-0.5">
+                  <BellRing className="w-4 h-4" />
+                </div>
                 {topActiveNotification.trigger_type === 'J_PLUS_1' ? (
                   <div className="min-w-0 space-y-1">
                     <div className="text-xs font-semibold text-amber-950">
                       Mise à jour des informations du véhicule
                       {pendingNotifications.length > 1 && (
-                        <span className="font-normal text-amber-800">
+                        <span className="font-normal text-amber-800 font-mono-tabular">
                           {' '}
-                          · 1 sur {pendingNotifications.length} en attente
+                          · 1 / {pendingNotifications.length} en attente
                         </span>
                       )}
                     </div>
                     <p className="text-sm text-amber-950 leading-relaxed">
                       Bonjour, les informations relatives à la visite technique du véhicule{' '}
-                      <span className="font-mono-tabular font-semibold">
+                      <span className="font-mono-tabular font-semibold bg-amber-100/80 px-1.5 py-0.5 rounded">
                         {topActiveNotification.matricule}
                       </span>{' '}
                       (conducteur : {topActiveNotification.conducteur}) nécessitent une mise à jour.{' '}
@@ -663,14 +670,14 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-semibold text-amber-900">
+                    <div className="text-xs font-semibold text-amber-950">
                       {getTriggerLabel(topActiveNotification.trigger_type)} ·{' '}
                       <span className="font-mono-tabular">{topActiveNotification.matricule}</span> ·{' '}
                       {topActiveNotification.conducteur}
                       {pendingNotifications.length > 1 && (
-                        <span className="font-normal text-amber-800">
+                        <span className="font-normal text-amber-800 font-mono-tabular">
                           {' '}
-                          · 1 sur {pendingNotifications.length} en attente
+                          · 1 / {pendingNotifications.length} en attente
                         </span>
                       )}
                     </div>
@@ -732,7 +739,7 @@ export default function App() {
                     onClick={() =>
                       handleNotificationAction(topActiveNotification.id, 'whatsapp_sent', true)
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     Envoyer sur WhatsApp
@@ -742,7 +749,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDismissedBanner(true)}
-                  className="p-1.5 text-amber-700 hover:text-amber-950 rounded"
+                  className="p-1.5 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg"
                   aria-label="Masquer la bannière"
                 >
                   <X className="w-4 h-4" />
@@ -754,18 +761,20 @@ export default function App() {
 
         {/* Persistent repair reminder banner if active 10:30 repair notification exists */}
         {topRepairNotification && !dismissedRepairBanner && (
-          <div className="bg-blue-50 border-b border-blue-200 px-4 sm:px-8 py-3">
+          <div className="bg-blue-50/90 border-b border-blue-200/90 px-4 sm:px-8 py-3">
             <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
-                <Wrench className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                <div className="p-1.5 rounded-lg bg-blue-100 text-blue-700 shrink-0 mt-0.5">
+                  <Wrench className="w-4 h-4" />
+                </div>
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-xs font-semibold text-blue-950">
                     Suivi réparation ({topRepairNotification.scheduled_time}) ·{' '}
                     <span className="font-mono-tabular">{topRepairNotification.matricule}</span>
                     {pendingRepairNotifications.length > 1 && (
-                      <span className="font-normal text-blue-800">
+                      <span className="font-normal text-blue-800 font-mono-tabular">
                         {' '}
-                        · 1 sur {pendingRepairNotifications.length} rappel(s) réparation
+                        · 1 / {pendingRepairNotifications.length} rappel(s) réparation
                       </span>
                     )}
                   </div>
@@ -780,14 +789,14 @@ export default function App() {
                     setActiveSection('repairs_active');
                     setDetailRepairId(topRepairNotification.repair_request_id);
                   }}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg whitespace-nowrap"
                 >
                   Accéder à la demande
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedRepairBanner(true)}
-                  className="p-1.5 text-blue-700 hover:text-blue-950 rounded"
+                  className="p-1.5 text-blue-700 hover:text-blue-950 hover:bg-blue-100 rounded-lg"
                   aria-label="Masquer le rappel réparation"
                 >
                   <X className="w-4 h-4" />
@@ -800,14 +809,20 @@ export default function App() {
         {/* Main Content Viewport */}
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
           {loading ? (
-            <div className="space-y-4 animate-pulse">
-              <div className="h-8 w-64 bg-slate-200 rounded" />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="h-28 bg-slate-200 rounded-xl" />
-                <div className="h-28 bg-slate-200 rounded-xl" />
-                <div className="h-28 bg-slate-200 rounded-xl" />
+            <div className="space-y-6 animate-pulse">
+              <div className="h-36 bg-slate-900/90 border border-slate-800 rounded-2xl" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
+                <div className="h-32 bg-white border border-slate-200 rounded-xl" />
               </div>
-              <div className="h-64 bg-slate-200 rounded-xl" />
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <div className="xl:col-span-4 h-56 bg-white border border-slate-200 rounded-xl" />
+                <div className="xl:col-span-8 h-56 bg-white border border-slate-200 rounded-xl" />
+              </div>
             </div>
           ) : (
             <>

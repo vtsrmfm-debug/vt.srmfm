@@ -63,13 +63,13 @@ export function HistoryView({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start sm:self-auto border border-slate-200">
           <button
             type="button"
             onClick={() => setTab('notifications')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               tab === 'notifications'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -80,7 +80,7 @@ export function HistoryView({
             onClick={() => setTab('audit')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               tab === 'audit'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-slate-900 shadow-xs font-semibold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -89,19 +89,19 @@ export function HistoryView({
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Chargement de l’historique...</div>
+          <div className="p-10 text-center text-sm text-slate-500">Chargement de l’historique...</div>
         ) : tab === 'notifications' ? (
           notifications.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
+            <div className="p-12 text-center text-sm text-slate-500">
               Aucune notification n’a encore été déclenchée.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     <th className="py-3 px-4">Date & heure</th>
                     <th className="py-3 px-4">Matricule</th>
                     <th className="py-3 px-4">Type</th>
@@ -110,7 +110,7 @@ export function HistoryView({
                     <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-slate-200/80 text-sm">
                   {notifications.map((n) => {
                     const v = vehicles.find((item) => item.id === n.vehicle_id);
                     const isActive = n.status === 'PENDING' || n.status === 'WHATSAPP_SENT';
@@ -119,8 +119,10 @@ export function HistoryView({
                         <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
                           {formatDateFR(n.trigger_date)}
                         </td>
-                        <td className="py-3 px-4 font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
-                          {n.matricule}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="font-mono-tabular text-xs font-semibold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                            {n.matricule}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
                           {getTriggerLabel(n.trigger_type)}
@@ -134,8 +136,8 @@ export function HistoryView({
                               n.status === 'PENDING'
                                 ? 'text-red-700 font-semibold'
                                 : n.status === 'WHATSAPP_SENT'
-                                  ? 'text-amber-700 font-medium'
-                                  : 'text-emerald-700 font-medium'
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-emerald-700 font-semibold'
                             }
                           >
                             {statusLabel(n.status, n.resolved_action)}
@@ -178,7 +180,7 @@ export function HistoryView({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => onNotificationWhatsAppClick(n.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 WhatsApp
@@ -194,30 +196,32 @@ export function HistoryView({
             </div>
           )
         ) : history.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-12 text-center text-sm text-slate-500">
             Aucune opération enregistrée dans le journal.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-4">Date & heure</th>
                   <th className="py-3 px-4">Matricule</th>
                   <th className="py-3 px-4">Événement</th>
                   <th className="py-3 px-4">Description</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/80 text-sm">
                 {history.map((h) => (
                   <tr key={h.id} className="hover:bg-slate-50/80">
                     <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
                       {formatDateTimeFR(h.created_at)}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
-                      {h.matricule}
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className="font-mono-tabular text-xs font-semibold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                        {h.matricule}
+                      </span>
                     </td>
-                    <td className="py-3 px-4 text-xs font-medium text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-4 text-xs font-semibold text-slate-700 whitespace-nowrap">
                       {h.event_type}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700">{h.description}</td>

@@ -80,14 +80,14 @@ export function RepairDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-2xl bg-white h-full border-l border-slate-200 flex flex-col shadow-xl">
+      <div className="animate-drawer-in relative z-10 w-full max-w-2xl bg-white h-full border-l border-slate-200 flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 shrink-0">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-slate-900 truncate">
               {request
@@ -302,7 +302,7 @@ export function RepairDetailDrawer({
                       <div className="overflow-x-auto border border-slate-200 rounded-lg">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                            <tr className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                               <th className="py-2 px-2.5">Prestation</th>
                               <th className="py-2 px-2.5 text-center">Qté</th>
                               <th className="py-2 px-2.5 text-right">Devis 1</th>

@@ -402,12 +402,14 @@ export function RepairFormView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <Wrench className="w-5 h-5 text-slate-800" />
+            <div className="p-2 rounded-lg bg-slate-900 text-white">
+              <Wrench className="w-4 h-4" />
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Demande de réparation / entretien
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1.5">
             Sélectionnez un véhicule pour déclencher automatiquement le circuit de traitement (CHAABI LLD, WAFA LLD ou M-ROUGE)
           </p>
         </div>
@@ -417,7 +419,7 @@ export function RepairFormView({
             <button
               type="button"
               onClick={resetForm}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Nouvelle demande
@@ -426,7 +428,7 @@ export function RepairFormView({
           <button
             type="button"
             onClick={onNavigateActiveList}
-            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+            className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg"
           >
             Voir les demandes en cours
           </button>
@@ -436,10 +438,10 @@ export function RepairFormView({
       {/* Main Form Card */}
       <form
         onSubmit={handleSave}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-6"
+        className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-6"
       >
         {error && (
-          <div className="p-3.5 bg-red-50 border border-red-200 text-red-800 text-sm rounded-lg flex items-start gap-2">
+          <div className="p-3.5 bg-red-50 border border-red-200 text-red-800 text-sm rounded-lg flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -449,10 +451,10 @@ export function RepairFormView({
           <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm rounded-lg flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{infoNotice}</span>
+              <span className="font-medium">{infoNotice}</span>
             </div>
             {savedRequest && (
-              <span className="font-mono-tabular text-xs font-semibold bg-white border border-emerald-200 px-2 py-0.5 rounded">
+              <span className="font-mono-tabular text-xs font-semibold bg-white border border-emerald-200 px-2.5 py-0.5 rounded-md">
                 {savedRequest.request_number}
               </span>
             )}
@@ -461,12 +463,12 @@ export function RepairFormView({
 
         {/* Section 1: Informations à saisir */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+          <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
             <h2 className="text-sm font-semibold text-slate-900">
               1. Informations à saisir
             </h2>
             {effectiveOwner && (
-              <span className="px-2.5 py-1 text-xs font-bold rounded-md bg-slate-900 text-white">
+              <span className="px-2.5 py-1 text-xs font-bold rounded-md bg-slate-900 text-white font-mono-tabular">
                 Circuit : {effectiveOwner}
               </span>
             )}
@@ -475,7 +477,7 @@ export function RepairFormView({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Matricule selector */}
             <div className="relative">
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Matricule du véhicule *
               </label>
               <div className="relative">
@@ -497,12 +499,12 @@ export function RepairFormView({
                     setSelectedVehicleId(exact ? exact.id : null);
                   }}
                   placeholder="Sélectionnez ou saisissez un matricule..."
-                  className="w-full pl-9 pr-3 py-2.5 text-sm font-mono-tabular bg-white border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full pl-9 pr-3 py-2.5 text-sm font-mono-tabular bg-slate-50/70 border border-slate-200 rounded-lg disabled:bg-slate-100 disabled:text-slate-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />
               </div>
 
               {showVehicleDropdown && !isSavedAndLocked && matchingVehicles.length > 0 && (
-                <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto divide-y divide-slate-100">
+                <div className="absolute z-20 mt-1.5 w-full bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto divide-y divide-slate-100">
                   {matchingVehicles.map((v) => (
                     <button
                       key={v.id}
@@ -534,7 +536,7 @@ export function RepairFormView({
 
             {/* Kilométrage */}
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Kilométrage (km) *
               </label>
               <input
@@ -546,7 +548,7 @@ export function RepairFormView({
                 value={kilometrage}
                 onChange={(e) => setKilometrage(e.target.value)}
                 placeholder="ex : 92400"
-                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-white border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-slate-50/70 border border-slate-200 rounded-lg disabled:bg-slate-100 disabled:text-slate-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
               />
             </div>
           </div>
@@ -554,7 +556,7 @@ export function RepairFormView({
           {/* Entretien demandé dropdown + free text + conditional tire reference */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Entretien demandé *
               </label>
               <select
@@ -571,7 +573,7 @@ export function RepairFormView({
                     setTireReference('');
                   }
                 }}
-                className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3 py-2.5 text-sm bg-slate-50/70 border border-slate-200 rounded-lg disabled:bg-slate-100 disabled:text-slate-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
               >
                 <option value="">Sélectionner une prestation...</option>
                 {PRESTATIONS_OPTIONS.map((opt) => (
@@ -584,7 +586,7 @@ export function RepairFormView({
 
             {selectedPrestation === 'Autre intervention' && (
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Précisez l’intervention *
                 </label>
                 <input
@@ -594,7 +596,7 @@ export function RepairFormView({
                   value={customPrestation}
                   onChange={(e) => setCustomPrestation(e.target.value)}
                   placeholder="Saisissez librement la nature de l’intervention..."
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full px-3 py-2.5 text-sm bg-slate-50/70 border border-slate-200 rounded-lg disabled:bg-slate-100 disabled:text-slate-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
                 />
               </div>
             )}
@@ -611,7 +613,7 @@ export function RepairFormView({
                   value={tireReference}
                   onChange={(e) => setTireReference(e.target.value)}
                   placeholder="ex : 205/55 R16 Michelin Primacy 4"
-                  className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-blue-50/40 border border-blue-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full px-3 py-2.5 text-sm font-mono-tabular bg-blue-50/60 border border-blue-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             )}
@@ -619,7 +621,7 @@ export function RepairFormView({
         </div>
 
         {/* Section 2: Informations récupérées automatiquement */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-4 sm:p-5 space-y-3">
           <div className="text-xs font-semibold text-slate-700">
             2. Informations récupérées automatiquement depuis la fiche véhicule
           </div>
@@ -629,21 +631,27 @@ export function RepairFormView({
               Sélectionnez un véhicule ci-dessus pour afficher automatiquement sa marque et modèle, son affectation, le conducteur, son téléphone et le propriétaire.
             </p>
           ) : (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm pt-1">
               <div>
-                <dt className="text-xs text-slate-500">Marque et modèle</dt>
-                <dd className="font-medium text-slate-900 mt-0.5">
+                <dt className="text-[11px] uppercase tracking-wider font-medium text-slate-500">
+                  Marque et modèle
+                </dt>
+                <dd className="font-semibold text-slate-900 mt-0.5">
                   {effectiveMarque || '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Affectation</dt>
+                <dt className="text-[11px] uppercase tracking-wider font-medium text-slate-500">
+                  Affectation
+                </dt>
                 <dd className="font-medium text-slate-900 mt-0.5">
                   {effectiveAffectation || 'Non renseignée'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Propriétaire</dt>
+                <dt className="text-[11px] uppercase tracking-wider font-medium text-slate-500">
+                  Propriétaire
+                </dt>
                 <dd className="font-bold text-slate-900 mt-0.5">
                   {effectiveOwner || (
                     <span className="text-red-600 font-normal text-xs">
@@ -653,14 +661,18 @@ export function RepairFormView({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Conducteur</dt>
+                <dt className="text-[11px] uppercase tracking-wider font-medium text-slate-500">
+                  Conducteur
+                </dt>
                 <dd className="font-medium text-slate-900 mt-0.5">
                   {effectiveConducteur || '—'}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">N° TEL</dt>
-                <dd className="font-mono-tabular font-medium text-slate-900 mt-0.5">
+                <dt className="text-[11px] uppercase tracking-wider font-medium text-slate-500">
+                  N° TEL
+                </dt>
+                <dd className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
                   {effectiveTelephone || '—'}
                 </dd>
               </div>
@@ -670,8 +682,8 @@ export function RepairFormView({
 
         {/* WAFA LLD Conditional Prestataire Field (appears automatically after ENREGISTRER) */}
         {effectiveOwner === 'WAFA LLD' && savedRequest && (
-          <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-4 space-y-2">
-            <label className="block text-xs font-bold text-indigo-950">
+          <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 sm:p-5 space-y-2.5">
+            <label className="block text-xs font-bold text-indigo-950 uppercase tracking-wider">
               PRESTATAIRE :
             </label>
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -698,7 +710,7 @@ export function RepairFormView({
         )}
 
         {/* Action Bar (Owner-specific buttons) */}
-        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="pt-4 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-500">
             {effectiveOwner === 'CHAABI LLD' &&
               'Circuit 1 : CHAABI LLD (Envoi Outlook puis suivi Bon de commande)'}
@@ -836,11 +848,11 @@ export function RepairFormView({
       {/* CHAABI LLD Part 2.2 Success Modal */}
       {chaabiModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-5 shadow-xl">
+          <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-5 shadow-xl">
             <div className="flex items-start gap-3">
               <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -871,11 +883,11 @@ export function RepairFormView({
       {/* Post-opening Outlook Confirmation Modal (CHAABI LLD) */}
       {chaabiConfirmOpen && savedRequest && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg p-6 space-y-4 shadow-xl">
+          <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-lg p-6 space-y-4 shadow-xl">
             <div className="flex items-start gap-3">
               <Mail className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -889,7 +901,7 @@ export function RepairFormView({
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs text-slate-700">
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5 text-xs text-slate-700">
               <div>
                 <span className="font-semibold text-slate-600">À : </span>
                 <span className="font-mono-tabular">
@@ -968,11 +980,11 @@ export function RepairFormView({
       {/* WAFA LLD Part 3.2 Closure Modal */}
       {wafaCloseModalState !== 'closed' && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-5 shadow-xl">
+          <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-5 shadow-xl">
             {wafaCloseModalState === 'ask_close' ? (
               <>
                 <h3 className="text-base font-semibold text-slate-900">

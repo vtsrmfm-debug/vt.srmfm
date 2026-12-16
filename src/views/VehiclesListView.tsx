@@ -77,13 +77,13 @@ export function VehiclesListView({
   }, [vehicles, searchMatricule, selectedDriver, selectedStatus]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Liste des véhicules
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1 font-mono-tabular">
             {filteredVehicles.length} véhicule(s) affiché(s) sur {vehicles.length}
           </p>
         </div>
@@ -91,7 +91,7 @@ export function VehiclesListView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <a
             href="/api/export-template"
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4 text-slate-500" />
             Modèle Excel
@@ -99,14 +99,14 @@ export function VehiclesListView({
           <button
             type="button"
             onClick={onImportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
           >
             <Download className="w-4 h-4 text-slate-600" />
             Importer Excel
           </button>
           <a
             href="/api/export-excel"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
           >
             <Upload className="w-4 h-4 text-slate-600" />
             Exporter en Excel
@@ -123,7 +123,7 @@ export function VehiclesListView({
       </div>
 
       {/* Filters toolbar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -131,16 +131,16 @@ export function VehiclesListView({
             value={searchMatricule}
             onChange={(e) => setSearchMatricule(e.target.value)}
             placeholder="Rechercher par matricule ou modèle..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={selectedDriver}
             onChange={(e) => setSelectedDriver(e.target.value)}
             aria-label="Filtrer par conducteur"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg bg-slate-50/70 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
           >
             <option value="ALL">Tous les conducteurs</option>
             {drivers.map((d) => (
@@ -150,7 +150,7 @@ export function VehiclesListView({
             ))}
           </select>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/60">
             {[
               { id: 'ALL', label: 'Tous' },
               { id: 'UP_TO_DATE', label: 'À jour' },
@@ -164,7 +164,7 @@ export function VehiclesListView({
                 onClick={() => setSelectedStatus(tab.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   selectedStatus === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -176,9 +176,9 @@ export function VehiclesListView({
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
         {filteredVehicles.length === 0 ? (
-          <div className="p-10 text-center space-y-3">
+          <div className="p-12 text-center space-y-3">
             <p className="text-sm text-slate-600">
               {vehicles.length === 0
                 ? 'Aucun véhicule dans la base de données.'
@@ -198,7 +198,7 @@ export function VehiclesListView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-4 whitespace-nowrap">Matricule</th>
                   <th className="py-3 px-4 whitespace-nowrap">Véhicule</th>
                   <th className="py-3 px-4 whitespace-nowrap">Propriétaire / Affectation</th>
@@ -210,33 +210,33 @@ export function VehiclesListView({
                   <th className="py-3 px-4 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-slate-200/80 text-sm">
                 {filteredVehicles.map((v) => (
                   <tr key={v.id} className="hover:bg-slate-50/80">
-                    <td className="py-3 px-4 font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-4 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => onSelectVehicle(v.id)}
-                        className="hover:text-blue-700 hover:underline"
+                        className="font-mono-tabular text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 px-2 py-1 rounded-md"
                       >
                         {v.matricule}
                       </button>
                     </td>
-                    <td className="py-3 px-4 text-slate-700">{v.marque_modele}</td>
+                    <td className="py-3 px-4 text-slate-700 text-xs sm:text-sm">{v.marque_modele}</td>
                     <td className="py-3 px-4 text-xs text-slate-600">
-                      <div className="font-medium text-slate-800">{v.proprietaire || '—'}</div>
+                      <div className="font-semibold text-slate-800">{v.proprietaire || '—'}</div>
                       {v.affectation && (
                         <div className="text-slate-500 truncate max-w-[160px]">{v.affectation}</div>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-800 font-medium">{v.conducteur}</td>
-                    <td className="py-3 px-4 font-mono-tabular text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-4 text-slate-800 font-medium text-xs sm:text-sm">{v.conducteur}</td>
+                    <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
                       {v.telephone}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono-tabular text-xs text-slate-600 whitespace-nowrap">
                       {formatDateFR(v.derniere_visite)}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular font-medium text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono-tabular text-xs font-semibold text-slate-900 whitespace-nowrap">
                       {formatDateFR(v.prochaine_visite)}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -251,7 +251,7 @@ export function VehiclesListView({
                           type="button"
                           onClick={() => onSelectVehicle(v.id)}
                           title="Fiche détaillée"
-                          className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md"
                           aria-label={`Fiche détaillée de ${v.matricule}`}
                         >
                           <Eye className="w-4 h-4" />
@@ -261,7 +261,7 @@ export function VehiclesListView({
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Envoyer sur WhatsApp"
-                          className="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-md"
+                          className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-md"
                           aria-label={`WhatsApp pour ${v.matricule}`}
                         >
                           <MessageCircle className="w-4 h-4" />
@@ -270,7 +270,7 @@ export function VehiclesListView({
                           type="button"
                           onClick={() => onOpenInspectionModal(v)}
                           title="Mettre à jour les dates de visite"
-                          className="px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md"
+                          className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50/70 hover:bg-blue-100 rounded-md"
                         >
                           MAJ dates
                         </button>
@@ -278,7 +278,7 @@ export function VehiclesListView({
                           type="button"
                           onClick={() => onEdit(v)}
                           title="Modifier"
-                          className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md"
+                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md"
                           aria-label={`Modifier ${v.matricule}`}
                         >
                           <Pencil className="w-4 h-4" />
@@ -287,7 +287,7 @@ export function VehiclesListView({
                           type="button"
                           onClick={() => onDelete(v)}
                           title="Supprimer"
-                          className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
                           aria-label={`Supprimer ${v.matricule}`}
                         >
                           <Trash2 className="w-4 h-4" />

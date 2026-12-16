@@ -449,13 +449,13 @@ export function VehicleModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="vehicle-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-lg">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 sticky top-0 bg-white z-10">
+      <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 sticky top-0 bg-white/95 backdrop-blur-xs z-10">
           <h2 id="vehicle-modal-title" className="text-lg font-semibold text-slate-900">
             {vehicle ? `Modifier le véhicule ${vehicle.matricule}` : 'Ajouter un véhicule'}
           </h2>
@@ -874,11 +874,11 @@ export function DeleteConfirmModal({
   if (!vehicle) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-lg">
+      <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-xl">
         <h3 className="text-base font-semibold text-slate-900">
           Supprimer le véhicule {vehicle.matricule} ?
         </h3>

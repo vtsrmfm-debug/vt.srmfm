@@ -128,14 +128,14 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="excel-import-modal-title"
     >
-      <div className="bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col shadow-xl">
+      <div className="animate-modal-in bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200 shrink-0">
+        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 rounded-t-xl shrink-0">
           <div>
             <h2 id="excel-import-modal-title" className="text-lg font-bold text-slate-900">
               Importer une liste Excel
@@ -288,7 +288,7 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
                 <div className="overflow-x-auto max-h-72">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                      <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         <th className="py-2.5 px-4">Matricule</th>
                         <th className="py-2.5 px-4">Marque et modèle</th>
                         <th className="py-2.5 px-4">Conducteur</th>

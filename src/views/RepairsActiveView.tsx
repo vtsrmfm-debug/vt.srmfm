@@ -121,8 +121,8 @@ export function RepairsActiveView({
             onClick={() => setOwnerFilter(card.filter)}
             className={`text-left bg-white border rounded-xl p-4 transition-colors ${
               ownerFilter === card.filter
-                ? 'border-slate-900 ring-1 ring-slate-900'
-                : 'border-slate-200 hover:border-slate-300'
+                ? 'border-blue-600 ring-1 ring-blue-600 bg-blue-50/20'
+                : 'border-slate-200/90 hover:border-slate-300'
             }`}
           >
             <div className="text-xs font-medium text-slate-500">{card.label}</div>
@@ -135,7 +135,7 @@ export function RepairsActiveView({
 
       {/* Active 10:30 Repair Reminders */}
       {pendingNotifications.length > 0 && (
-        <section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2.5">
+        <section className="bg-amber-50/80 border border-amber-200 rounded-xl p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-950">
             <BellRing className="w-4 h-4 text-amber-700" />
             Rappels quotidiens actifs ({pendingNotifications.length})
@@ -146,7 +146,7 @@ export function RepairsActiveView({
               return (
                 <div
                   key={n.id}
-                  className="bg-white border border-amber-200 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="bg-white border border-amber-200/90 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-0.5 min-w-0">
                     <div className="text-xs text-slate-500 font-mono-tabular">
@@ -171,7 +171,7 @@ export function RepairsActiveView({
       )}
 
       {/* Search & Filter */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -179,7 +179,7 @@ export function RepairsActiveView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Rechercher par matricule, N°, conducteur, intervention..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
           />
         </div>
         <select
@@ -189,7 +189,7 @@ export function RepairsActiveView({
               e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'
             )
           }
-          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg bg-slate-50/70 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
           <option value="ALL">Tous les propriétaires</option>
           <option value="CHAABI LLD">CHAABI LLD</option>
@@ -199,10 +199,10 @@ export function RepairsActiveView({
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
         {filteredRequests.length === 0 ? (
-          <div className="p-10 text-center space-y-3">
-            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+          <div className="p-12 text-center space-y-3">
+            <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
             <p className="text-sm text-slate-600">
               {activeRequests.length === 0
                 ? 'Aucune demande de réparation ou d’entretien en cours.'
@@ -222,7 +222,7 @@ export function RepairsActiveView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-3 whitespace-nowrap">N° demande</th>
                   <th className="py-3 px-3 whitespace-nowrap">Date</th>
                   <th className="py-3 px-3 whitespace-nowrap">Matricule</th>
@@ -234,7 +234,7 @@ export function RepairsActiveView({
                   <th className="py-3 px-3 text-right whitespace-nowrap">Procédure</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-xs">
+              <tbody className="divide-y divide-slate-200/80 text-xs">
                 {filteredRequests.map((r) => {
                   const badge = getRepairStatusBadgeClasses(r.status);
                   const showTireRef =
@@ -262,7 +262,7 @@ export function RepairsActiveView({
                         <div className="text-[11px] text-slate-500">{r.marque_modele}</div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold border border-slate-200/70">
                           {r.proprietaire}
                         </span>
                       </td>
@@ -341,11 +341,11 @@ export function RepairsActiveView({
       {/* Delete Confirmation Modal */}
       {deletingRequest && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-lg">
+          <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-xl">
             <h3 className="text-base font-semibold text-slate-900">
               Supprimer la demande {deletingRequest.request_number} ?
             </h3>

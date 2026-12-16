@@ -232,13 +232,13 @@ function OwnerRecipientConfigCard({
   onChange: (next: RepairRecipientConfig) => void;
 }) {
   return (
-    <div className="border border-slate-200 rounded-xl p-4 sm:p-5 bg-white space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+    <div className="border border-slate-200/90 rounded-xl p-4 sm:p-5 bg-white space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
         <div>
           <h3 className="text-sm font-bold text-slate-900">{ownerLabel}</h3>
           <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
         </div>
-        <span className="text-[11px] font-mono-tabular text-slate-500 bg-slate-100 px-2.5 py-1 rounded">
+        <span className="text-[11px] font-mono-tabular text-slate-600 bg-slate-100 border border-slate-200/70 px-2.5 py-1 rounded-md">
           {config.to.length} À · {config.cc.length} Cc · {config.bcc.length} Cci
         </span>
       </div>
@@ -616,9 +616,9 @@ export function SettingsView({
       {/* General & Notification Settings */}
       <form
         onSubmit={handleSave}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-5"
       >
-        <h2 className="text-base font-semibold text-slate-900">
+        <h2 className="text-base font-semibold text-slate-900 pb-2 border-b border-slate-200/70">
           Paramètres généraux et automatisation
         </h2>
 
@@ -767,11 +767,11 @@ export function SettingsView({
             appPublicUrl
           );
         }}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-5"
       >
-        <div>
-          <h2 className="text-base font-bold tracking-tight text-slate-900 uppercase">
-            PARAMÈTRES DES DESTINATAIRES – DEMANDES DE RÉPARATION / ENTRETIEN
+        <div className="pb-2 border-b border-slate-200/70">
+          <h2 className="text-base font-bold tracking-tight text-slate-900">
+            Paramètres des destinataires – Demandes de réparation / entretien
           </h2>
           <p className="text-xs text-slate-500 mt-1">
             Configurez indépendamment les adresses e-mail (À, Cc, Cci) pour chaque circuit (CHAABI LLD, WAFA LLD, M-ROUGE). Lorsque vous cliquez sur « ENVOYER MESSAGE VIA OUTLOOK », l’application ouvre Outlook avec ces destinataires, l’objet et le message préremplis afin que vous vérifiiez et envoyiez le courriel vous-même.
@@ -1267,7 +1267,7 @@ export function SettingsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Fichier</th>
                   <th className="py-3 px-4">Type</th>

@@ -377,14 +377,14 @@ export function RepairWorkflowModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="repair-workflow-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl shadow-xl overflow-hidden">
+      <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 bg-slate-50/50">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 id="repair-workflow-title" className="text-base font-semibold text-slate-900 truncate">

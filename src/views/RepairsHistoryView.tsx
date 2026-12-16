@@ -49,12 +49,14 @@ export function RepairsHistoryView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <Archive className="w-5 h-5 text-slate-800" />
+            <div className="p-2 rounded-lg bg-slate-900 text-white">
+              <Archive className="w-4 h-4" />
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Historique des demandes clôturées
             </h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1.5">
             Archive permanente des demandes de réparation et d’entretien clôturées, avec documents et traçabilité complète
           </p>
         </div>
@@ -65,7 +67,7 @@ export function RepairsHistoryView({
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -73,7 +75,7 @@ export function RepairsHistoryView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Rechercher par matricule, N°, conducteur..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50/70 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
           />
         </div>
 
@@ -84,7 +86,7 @@ export function RepairsHistoryView({
               e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'
             )
           }
-          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          className="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg bg-slate-50/70 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
         >
           <option value="ALL">Tous les propriétaires</option>
           <option value="CHAABI LLD">CHAABI LLD</option>
@@ -98,7 +100,7 @@ export function RepairsHistoryView({
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
             aria-label="Date clôture début"
-            className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono-tabular bg-slate-50/70 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
           <span className="text-xs text-slate-400">→</span>
           <input
@@ -106,15 +108,15 @@ export function RepairsHistoryView({
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
             aria-label="Date clôture fin"
-            className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono-tabular bg-slate-50/70 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
         {filteredRequests.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
+          <div className="p-12 text-center text-sm text-slate-500">
             {closedRequests.length === 0
               ? 'Aucune demande clôturée pour le moment.'
               : 'Aucune demande clôturée ne correspond aux filtres sélectionnés.'}
@@ -123,7 +125,7 @@ export function RepairsHistoryView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="py-3 px-3 whitespace-nowrap">N° demande</th>
                   <th className="py-3 px-3 whitespace-nowrap">Date clôture</th>
                   <th className="py-3 px-3 whitespace-nowrap">Matricule</th>
@@ -136,7 +138,7 @@ export function RepairsHistoryView({
                   <th className="py-3 px-3 text-right whitespace-nowrap">Consultation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-xs">
+              <tbody className="divide-y divide-slate-200/80 text-xs">
                 {filteredRequests.map((r) => {
                   const badge = getRepairStatusBadgeClasses(r.status);
                   const showTireRef =
@@ -165,7 +167,7 @@ export function RepairsHistoryView({
                         <div className="text-[11px] text-slate-500">{r.marque_modele}</div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold border border-slate-200/70">
                           {r.proprietaire}
                         </span>
                       </td>
