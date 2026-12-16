@@ -118,7 +118,7 @@ function enrichNotification(n: NotificationRow, settings: Record<string, string>
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   // SSE endpoint for real-time server-triggered notifications
   app.get('/api/events', (req: Request, res: Response) => {

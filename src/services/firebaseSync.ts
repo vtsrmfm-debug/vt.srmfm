@@ -605,22 +605,55 @@ export async function applyRemoteCacheToLocal(cache: RemoteCache): Promise<{
   changedRepairs: boolean;
   changedSettings: boolean;
 }> {
-  const payload = {
-    vehicles: Array.from(cache.vehicles.values()),
-    customFields: Array.from(cache.customFields.values()),
-    repairRequests: Array.from(cache.repairRequests.values()),
-    settings: cache.settings,
+  const stripCreatedAt = <T extends { createdAt?: Timestamp | null }>(item: T) => {
+    const { createdAt: _ignored, ...rest } = item;
+    return rest;
   };
 
-  const res = await fetch('/api/sync/apply', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    throw new Error('Échec de l’application de la synchronisation distante.');
+  const payload = {
+    vehicles: Array.from(cache.vehicles.values()).map(stripCreatedAt),
+    customFields: Array.from(cache.customFields.values()).map(stripCreatedAt),
+    repairRequests: Array.from(cache.repairRequests.values()).map(stripCreatedAt),
+    settings: cache.settings ? stripCreatedAt(cache.settings) : null,
+  };
+
+  const body = JSON.stringify(payload);
+  let lastStatus = 0;
+  let lastDetail = '';
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch('/api/sync/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (res.ok) {
+      return res.json();
+    }
+    lastStatus = res.status;
+    try {
+      const text = await res.text();
+      try {
+        const parsed = JSON.parse(text) as { error?: string; detail?: string };
+        lastDetail = [parsed.error, parsed.detail].filter(Boolean).join(' — ');
+      } catch {
+        lastDetail = text.slice(0, 180);
+      }
+    } catch {
+      lastDetail = '';
+    }
+    if (res.status >= 502 && res.status <= 504 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      continue;
+    }
+    break;
   }
-  return res.json();
+
+  throw new Error(
+    `Échec de l’application de la synchronisation distante (HTTP ${lastStatus}${
+      lastDetail ? ` : ${lastDetail}` : ''
+    }).`
+  );
 }
 
 export async function pushLocalSnapshotToFirestore(

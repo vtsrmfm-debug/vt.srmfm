@@ -380,17 +380,23 @@ export function applyRemoteSync(payload: {
 
   const tx = db.transaction(() => {
     // 1. Custom field definitions
-    for (const cf of payload.customFields ?? []) {
-      const localDelAt = deletionMap.get(`customField:${cf.fieldKey}`);
+    for (const cf of Array.isArray(payload.customFields) ? payload.customFields : []) {
+      const fieldKey = String(cf?.fieldKey || '').trim();
+      if (!fieldKey) continue;
+
+      const localDelAt = deletionMap.get(`customField:${fieldKey}`);
       const existingDef = db
         .prepare('SELECT id, updated_at FROM custom_field_definitions WHERE field_key = ?')
-        .get(cf.fieldKey) as { id: number; updated_at: string } | undefined;
+        .get(fieldKey) as { id: number; updated_at: string } | undefined;
 
       if (cf.isDeleted) {
-        if (existingDef && (!existingDef.updated_at || cf.localUpdatedAt >= existingDef.updated_at)) {
+        if (
+          existingDef &&
+          (!existingDef.updated_at || String(cf.localUpdatedAt || '') >= existingDef.updated_at)
+        ) {
           db.prepare('DELETE FROM vehicle_custom_fields WHERE definition_id = ? OR field_key = ?').run(
             existingDef.id,
-            cf.fieldKey
+            fieldKey
           );
           db.prepare('DELETE FROM custom_field_definitions WHERE id = ?').run(existingDef.id);
           changedCustomFields = true;
@@ -398,38 +404,45 @@ export function applyRemoteSync(payload: {
         continue;
       }
 
-      if (localDelAt && localDelAt > cf.localUpdatedAt) {
+      const remoteUpdatedAt = String(cf.localUpdatedAt || '');
+      if (localDelAt && localDelAt > remoteUpdatedAt) {
         continue;
       }
-      clearSyncDeletion('customField', cf.fieldKey);
+      clearSyncDeletion('customField', fieldKey);
 
-      const optionsJson = JSON.stringify(Array.isArray(cf.options) ? cf.options : []);
+      const fieldName = String(cf.fieldName || fieldKey).trim() || fieldKey;
+      const fieldType = cf.fieldType || 'text';
+      const optionsJson = JSON.stringify(
+        Array.isArray(cf.options) ? cf.options.map((x) => String(x ?? '').trim()).filter(Boolean) : []
+      );
+      const sortOrder = Number.isFinite(Number(cf.sortOrder)) ? Number(cf.sortOrder) : 0;
+
       if (!existingDef) {
         db.prepare(
           `INSERT INTO custom_field_definitions (
             field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
         ).run(
-          cf.fieldKey,
-          cf.fieldName,
-          cf.fieldType,
+          fieldKey,
+          fieldName,
+          fieldType,
           optionsJson,
-          Number(cf.sortOrder ?? 0),
-          cf.localUpdatedAt || nowIso,
-          cf.localUpdatedAt || nowIso
+          sortOrder,
+          remoteUpdatedAt || nowIso,
+          remoteUpdatedAt || nowIso
         );
         changedCustomFields = true;
-      } else if (isRemoteNewer(cf.localUpdatedAt, existingDef.updated_at)) {
+      } else if (isRemoteNewer(remoteUpdatedAt, existingDef.updated_at)) {
         db.prepare(
           `UPDATE custom_field_definitions
            SET field_name = ?, field_type = ?, options_json = ?, sort_order = ?, updated_at = ?
            WHERE id = ?`
         ).run(
-          cf.fieldName,
-          cf.fieldType,
+          fieldName,
+          fieldType,
           optionsJson,
-          Number(cf.sortOrder ?? 0),
-          cf.localUpdatedAt || nowIso,
+          sortOrder,
+          remoteUpdatedAt || nowIso,
           existingDef.id
         );
         changedCustomFields = true;
@@ -440,24 +453,28 @@ export function applyRemoteSync(payload: {
     const currentDefs = getAllCustomFieldDefinitions();
     const defIdByKey = new Map(currentDefs.map((d) => [d.field_key, d.id]));
 
-    for (const rv of payload.vehicles ?? []) {
-      const localDelAt = deletionMap.get(`vehicle:${rv.syncUid}`);
+    for (const rv of Array.isArray(payload.vehicles) ? payload.vehicles : []) {
+      const syncUid = String(rv?.syncUid || '').trim();
+      if (!syncUid) continue;
+
+      const localDelAt = deletionMap.get(`vehicle:${syncUid}`);
       const bySyncUid = db
         .prepare('SELECT * FROM vehicles WHERE sync_uid = ?')
-        .get(rv.syncUid) as VehicleRow | undefined;
+        .get(syncUid) as VehicleRow | undefined;
 
+      const remoteUpdatedAt = String(rv.localUpdatedAt || '');
       if (rv.isDeleted) {
-        if (bySyncUid && (!bySyncUid.updated_at || rv.localUpdatedAt >= bySyncUid.updated_at)) {
+        if (bySyncUid && (!bySyncUid.updated_at || remoteUpdatedAt >= bySyncUid.updated_at)) {
           db.prepare('DELETE FROM vehicles WHERE id = ?').run(bySyncUid.id);
           changedVehicles = true;
         }
         continue;
       }
 
-      if (localDelAt && localDelAt > rv.localUpdatedAt) {
+      if (localDelAt && localDelAt > remoteUpdatedAt) {
         continue;
       }
-      clearSyncDeletion('vehicle', rv.syncUid);
+      clearSyncDeletion('vehicle', syncUid);
 
       const matricule = String(rv.matricule || '').trim().toUpperCase();
       if (!matricule) continue;
@@ -470,20 +487,32 @@ export function applyRemoteSync(payload: {
       const existing = bySyncUid || byMatricule;
 
       const customFieldList: VehicleCustomFieldDTO[] = Object.entries(
-        rv.customFieldValues ?? {}
+        rv.customFieldValues && typeof rv.customFieldValues === 'object' ? rv.customFieldValues : {}
       ).map(([key, val], idx) => {
         const meta = rv.customFieldMeta?.[key];
         return {
           definition_id: defIdByKey.get(key) ?? null,
           field_key: key,
-          field_name: meta?.fieldName || key,
+          field_name: String(meta?.fieldName || key),
           field_type: (meta?.fieldType as CustomFieldType) || 'text',
           field_value: String(val ?? ''),
-          options: Array.isArray(meta?.options) ? meta.options : [],
-          sort_order: Number(meta?.sortOrder ?? idx),
+          options: Array.isArray(meta?.options) ? meta.options.map((x) => String(x ?? '')) : [],
+          sort_order: Number.isFinite(Number(meta?.sortOrder)) ? Number(meta?.sortOrder) : idx,
           register_globally: true,
         };
       });
+
+      const marqueModele = String(rv.marqueModele ?? '');
+      const proprietaire = String(rv.proprietaire ?? '');
+      const affectation = String(rv.affectation ?? '');
+      const conducteur = String(rv.conducteur ?? '');
+      const telephone = String(rv.telephone ?? '');
+      const derniereVisite = String(rv.derniereVisite ?? '');
+      const prochaineVisite = String(rv.prochaineVisite ?? '');
+      const updatedDatesAt = rv.updatedDatesAt ? String(rv.updatedDatesAt) : null;
+      const lastRelanceDate = rv.lastRelanceDate ? String(rv.lastRelanceDate) : null;
+      const notes = String(rv.notes ?? '');
+      const localCreatedAt = String(rv.localCreatedAt || remoteUpdatedAt || nowIso);
 
       if (!existing) {
         const info = db
@@ -495,32 +524,35 @@ export function applyRemoteSync(payload: {
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
-            rv.syncUid,
+            syncUid,
             matricule,
-            rv.marqueModele,
-            rv.proprietaire || '',
-            rv.affectation || '',
-            rv.conducteur,
-            rv.telephone,
-            rv.derniereVisite,
-            rv.prochaineVisite,
-            rv.updatedDatesAt || null,
-            rv.lastRelanceDate || null,
-            rv.notes || '',
-            rv.localCreatedAt || nowIso,
-            rv.localUpdatedAt || nowIso
+            marqueModele,
+            proprietaire,
+            affectation,
+            conducteur,
+            telephone,
+            derniereVisite,
+            prochaineVisite,
+            updatedDatesAt,
+            lastRelanceDate,
+            notes,
+            localCreatedAt,
+            remoteUpdatedAt || nowIso
           );
         const newId = Number(info.lastInsertRowid);
         if (customFieldList.length > 0) {
-          replaceVehicleCustomFields(newId, customFieldList, rv.localUpdatedAt || nowIso);
+          replaceVehicleCustomFields(newId, customFieldList, remoteUpdatedAt || nowIso);
         }
         changedVehicles = true;
-      } else if (isRemoteNewer(rv.localUpdatedAt, existing.updated_at)) {
-        // Avoid UNIQUE(matricule) collision when another row already owns matricule
-        const conflicting = db
+      } else if (isRemoteNewer(remoteUpdatedAt, existing.updated_at)) {
+        const conflictingMatricule = db
           .prepare('SELECT id FROM vehicles WHERE matricule = ? AND id != ?')
           .get(matricule, existing.id) as { id: number } | undefined;
-        if (!conflicting) {
+        const conflictingSyncUid = db
+          .prepare('SELECT id FROM vehicles WHERE sync_uid = ? AND id != ?')
+          .get(syncUid, existing.id) as { id: number } | undefined;
+
+        if (!conflictingMatricule && !conflictingSyncUid) {
           db.prepare(
             `UPDATE vehicles SET
               sync_uid = ?, matricule = ?, marque_modele = ?, proprietaire = ?, affectation = ?,
@@ -528,29 +560,29 @@ export function applyRemoteSync(payload: {
               updated_dates_at = ?, last_relance_date = ?, notes = ?, updated_at = ?
              WHERE id = ?`
           ).run(
-            rv.syncUid,
+            syncUid,
             matricule,
-            rv.marqueModele,
-            rv.proprietaire || '',
-            rv.affectation || '',
-            rv.conducteur,
-            rv.telephone,
-            rv.derniereVisite,
-            rv.prochaineVisite,
-            rv.updatedDatesAt || null,
-            rv.lastRelanceDate || null,
-            rv.notes || '',
-            rv.localUpdatedAt || nowIso,
+            marqueModele,
+            proprietaire,
+            affectation,
+            conducteur,
+            telephone,
+            derniereVisite,
+            prochaineVisite,
+            updatedDatesAt,
+            lastRelanceDate,
+            notes,
+            remoteUpdatedAt || nowIso,
             existing.id
           );
-          replaceVehicleCustomFields(existing.id, customFieldList, rv.localUpdatedAt || nowIso);
+          replaceVehicleCustomFields(existing.id, customFieldList, remoteUpdatedAt || nowIso);
           changedVehicles = true;
         }
       }
     }
 
     // 3. Settings
-    if (payload.settings) {
+    if (payload.settings && typeof payload.settings === 'object') {
       const rs = payload.settings;
       const localSettingsUpdated = getSyncMeta('settings_updated_at');
       const localRecipientsEmpty = (() => {
@@ -571,20 +603,20 @@ export function applyRemoteSync(payload: {
         0;
 
       if (
-        isRemoteNewer(rs.localUpdatedAt, localSettingsUpdated) ||
+        isRemoteNewer(String(rs.localUpdatedAt || ''), localSettingsUpdated) ||
         (!localSettingsUpdated && localRecipientsEmpty && remoteHasRecipients)
       ) {
         updateSettings(
           {
-            timezone: rs.timezone || 'Africa/Casablanca',
-            default_country_code: rs.defaultCountryCode || '212',
-            sound_enabled: rs.soundEnabled || 'true',
-            auto_backup_enabled: rs.autoBackupEnabled || 'true',
-            company_name: rs.companyName || 'Parc Automobile',
-            updated_badge_days: rs.updatedBadgeDays || '7',
-            repair_reminder_time: rs.repairReminderTime || '10:30',
-            repair_storage_subfolder: rs.repairStorageSubfolder || 'bons-commande',
-            app_public_url: rs.appPublicUrl || '',
+            timezone: String(rs.timezone || 'Africa/Casablanca'),
+            default_country_code: String(rs.defaultCountryCode || '212'),
+            sound_enabled: String(rs.soundEnabled || 'true'),
+            auto_backup_enabled: String(rs.autoBackupEnabled || 'true'),
+            company_name: String(rs.companyName ?? 'Parc Automobile'),
+            updated_badge_days: String(rs.updatedBadgeDays || '7'),
+            repair_reminder_time: String(rs.repairReminderTime || '10:30'),
+            repair_storage_subfolder: String(rs.repairStorageSubfolder || 'bons-commande'),
+            app_public_url: String(rs.appPublicUrl ?? ''),
             chaabi_recipients_json: JSON.stringify(
               rs.chaabiRecipients || { to: [], cc: [], bcc: [] }
             ),
@@ -600,7 +632,7 @@ export function applyRemoteSync(payload: {
           true
         );
         if (rs.localUpdatedAt) {
-          setSyncMeta('settings_updated_at', rs.localUpdatedAt);
+          setSyncMeta('settings_updated_at', String(rs.localUpdatedAt));
         }
         changedSettings = true;
       }
@@ -608,39 +640,47 @@ export function applyRemoteSync(payload: {
 
     // 4. Repair requests
     const currentSettings = getAllSettings();
-    for (const rr of payload.repairRequests ?? []) {
-      const localDelAt = deletionMap.get(`repairRequest:${rr.syncUid}`);
+    for (const rr of Array.isArray(payload.repairRequests) ? payload.repairRequests : []) {
+      const syncUid = String(rr?.syncUid || '').trim();
+      const requestNumber = String(rr?.requestNumber || '').trim();
+      if (!syncUid || !requestNumber) continue;
+
+      const localDelAt = deletionMap.get(`repairRequest:${syncUid}`);
       const bySyncUid = db
         .prepare('SELECT * FROM repair_requests WHERE sync_uid = ?')
-        .get(rr.syncUid) as RepairRequestRow | undefined;
+        .get(syncUid) as RepairRequestRow | undefined;
 
+      const remoteUpdatedAt = String(rr.localUpdatedAt || '');
       if (rr.isDeleted) {
-        if (bySyncUid && (!bySyncUid.updated_at || rr.localUpdatedAt >= bySyncUid.updated_at)) {
+        if (bySyncUid && (!bySyncUid.updated_at || remoteUpdatedAt >= bySyncUid.updated_at)) {
           db.prepare('DELETE FROM repair_requests WHERE id = ?').run(bySyncUid.id);
           changedRepairs = true;
         }
         continue;
       }
 
-      if (localDelAt && localDelAt > rr.localUpdatedAt) {
+      if (localDelAt && localDelAt > remoteUpdatedAt) {
         continue;
       }
-      clearSyncDeletion('repairRequest', rr.syncUid);
+      clearSyncDeletion('repairRequest', syncUid);
+
+      const matricule = String(rr.matricule || '').trim().toUpperCase();
+      if (!matricule) continue;
 
       const matchedVehicle =
         (rr.vehicleSyncUid
           ? (db
               .prepare('SELECT id FROM vehicles WHERE sync_uid = ?')
-              .get(rr.vehicleSyncUid) as { id: number } | undefined)
+              .get(String(rr.vehicleSyncUid)) as { id: number } | undefined)
           : undefined) ||
         (db
           .prepare('SELECT id FROM vehicles WHERE matricule = ?')
-          .get(String(rr.matricule || '').trim().toUpperCase()) as { id: number } | undefined);
+          .get(matricule) as { id: number } | undefined);
 
       const byReqNum = !bySyncUid
         ? (db
             .prepare('SELECT * FROM repair_requests WHERE request_number = ?')
-            .get(rr.requestNumber) as RepairRequestRow | undefined)
+            .get(requestNumber) as RepairRequestRow | undefined)
         : undefined;
       const existing = bySyncUid || byReqNum;
 
@@ -660,7 +700,23 @@ export function applyRemoteSync(payload: {
               ? parseRecipientConfig(currentSettings.mrouge_recipients_json)
               : { to: [], cc: [], bcc: [] };
 
+      const marqueModele = String(rr.marqueModele ?? '');
+      const proprietaire = String(rr.proprietaire ?? '');
+      const affectation = String(rr.affectation ?? '');
+      const conducteur = String(rr.conducteur ?? '');
+      const telephone = String(rr.telephone ?? '');
+      const natureIntervention = String(rr.natureIntervention ?? '');
+      const tireReference = String(rr.tireReference ?? '');
+      const kilometrage = Number.isFinite(Number(rr.kilometrage))
+        ? Math.max(0, Number(rr.kilometrage))
+        : 0;
+      const prestataire = String(rr.prestataire ?? '');
+      const notes = String(rr.notes ?? '');
+      const status = String(rr.status || 'DEMANDE_ENREGISTREE') as RepairStatusCode;
+      const localCreatedAt = String(rr.localCreatedAt || remoteUpdatedAt || nowIso);
+
       let repairId = existing?.id ?? 0;
+      let shouldWriteChildren = false;
 
       if (!existing) {
         const info = db
@@ -682,99 +738,107 @@ export function applyRemoteSync(payload: {
             )`
           )
           .run(
-            rr.syncUid,
-            rr.requestNumber,
+            syncUid,
+            requestNumber,
             matchedVehicle?.id ?? null,
-            rr.matricule,
-            rr.marqueModele,
-            rr.proprietaire,
-            rr.affectation,
-            rr.conducteur,
-            rr.telephone,
-            rr.natureIntervention,
-            rr.tireReference || '',
-            Number(rr.kilometrage ?? 0),
-            rr.prestataire || '',
-            rr.notes || '',
-            rr.status as RepairStatusCode,
-            rr.outlookOpenedAt || null,
-            Number(rr.outlookSentConfirmed ?? 0),
-            rr.outlookSentAt || null,
+            matricule,
+            marqueModele,
+            proprietaire,
+            affectation,
+            conducteur,
+            telephone,
+            natureIntervention,
+            tireReference,
+            kilometrage,
+            prestataire,
+            notes,
+            status,
+            rr.outlookOpenedAt ? String(rr.outlookOpenedAt) : null,
+            rr.outlookSentConfirmed ? 1 : 0,
+            rr.outlookSentAt ? String(rr.outlookSentAt) : null,
             JSON.stringify(recConfig.to),
             JSON.stringify(recConfig.cc),
             JSON.stringify(recConfig.bcc),
-            Number(rr.reminderCount ?? 0),
-            rr.lastReminderSentAt || null,
-            Number(rr.bcReceived ?? 0),
-            rr.bcReceivedAt || null,
-            rr.avisEstablishedAt || null,
-            rr.avisSentAt || null,
-            Number(rr.otReceived ?? 0),
-            rr.otReceivedAt || null,
-            rr.whatsappPreparedAt || null,
-            Number(rr.whatsappSentConfirmed ?? 0),
-            rr.whatsappSentAt || null,
-            rr.closedAt || null,
-            rr.localCreatedAt || nowIso,
-            rr.localUpdatedAt || nowIso
+            Number.isFinite(Number(rr.reminderCount)) ? Math.max(0, Number(rr.reminderCount)) : 0,
+            rr.lastReminderSentAt ? String(rr.lastReminderSentAt) : null,
+            rr.bcReceived ? 1 : 0,
+            rr.bcReceivedAt ? String(rr.bcReceivedAt) : null,
+            rr.avisEstablishedAt ? String(rr.avisEstablishedAt) : null,
+            rr.avisSentAt ? String(rr.avisSentAt) : null,
+            rr.otReceived ? 1 : 0,
+            rr.otReceivedAt ? String(rr.otReceivedAt) : null,
+            rr.whatsappPreparedAt ? String(rr.whatsappPreparedAt) : null,
+            rr.whatsappSentConfirmed ? 1 : 0,
+            rr.whatsappSentAt ? String(rr.whatsappSentAt) : null,
+            rr.closedAt ? String(rr.closedAt) : null,
+            localCreatedAt,
+            remoteUpdatedAt || nowIso
           );
         repairId = Number(info.lastInsertRowid);
         changedRepairs = true;
-      } else if (isRemoteNewer(rr.localUpdatedAt, existing.updated_at)) {
-        db.prepare(
-          `UPDATE repair_requests SET
-            sync_uid = ?, vehicle_id = ?, matricule = ?, marque_modele = ?, proprietaire = ?,
-            affectation = ?, conducteur = ?, telephone = ?, nature_intervention = ?,
-            tire_reference = ?, kilometrage = ?, prestataire = ?, notes = ?, status = ?,
-            outlook_opened_at = ?, outlook_sent_confirmed = ?, outlook_sent_at = ?,
-            outlook_recipients = ?, outlook_cc = ?, outlook_bcc = ?,
-            reminder_count = ?, last_reminder_sent_at = ?,
-            bc_received = ?, bc_received_at = ?, avis_established_at = ?, avis_sent_at = ?,
-            ot_received = ?, ot_received_at = ?, whatsapp_prepared_at = ?,
-            whatsapp_sent_confirmed = ?, whatsapp_sent_at = ?, closed_at = ?,
-            updated_at = ?
-           WHERE id = ?`
-        ).run(
-          rr.syncUid,
-          matchedVehicle?.id ?? existing.vehicle_id,
-          rr.matricule,
-          rr.marqueModele,
-          rr.proprietaire,
-          rr.affectation,
-          rr.conducteur,
-          rr.telephone,
-          rr.natureIntervention,
-          rr.tireReference || '',
-          Number(rr.kilometrage ?? 0),
-          rr.prestataire || '',
-          rr.notes || '',
-          rr.status as RepairStatusCode,
-          rr.outlookOpenedAt || null,
-          Number(rr.outlookSentConfirmed ?? 0),
-          rr.outlookSentAt || null,
-          JSON.stringify(recConfig.to),
-          JSON.stringify(recConfig.cc),
-          JSON.stringify(recConfig.bcc),
-          Number(rr.reminderCount ?? 0),
-          rr.lastReminderSentAt || null,
-          Number(rr.bcReceived ?? 0),
-          rr.bcReceivedAt || null,
-          rr.avisEstablishedAt || null,
-          rr.avisSentAt || null,
-          Number(rr.otReceived ?? 0),
-          rr.otReceivedAt || null,
-          rr.whatsappPreparedAt || null,
-          Number(rr.whatsappSentConfirmed ?? 0),
-          rr.whatsappSentAt || null,
-          rr.closedAt || null,
-          rr.localUpdatedAt || nowIso,
-          existing.id
-        );
-        repairId = existing.id;
-        changedRepairs = true;
+        shouldWriteChildren = true;
+      } else if (isRemoteNewer(remoteUpdatedAt, existing.updated_at)) {
+        const conflictingSyncUid = db
+          .prepare('SELECT id FROM repair_requests WHERE sync_uid = ? AND id != ?')
+          .get(syncUid, existing.id) as { id: number } | undefined;
+
+        if (!conflictingSyncUid) {
+          db.prepare(
+            `UPDATE repair_requests SET
+              sync_uid = ?, vehicle_id = ?, matricule = ?, marque_modele = ?, proprietaire = ?,
+              affectation = ?, conducteur = ?, telephone = ?, nature_intervention = ?,
+              tire_reference = ?, kilometrage = ?, prestataire = ?, notes = ?, status = ?,
+              outlook_opened_at = ?, outlook_sent_confirmed = ?, outlook_sent_at = ?,
+              outlook_recipients = ?, outlook_cc = ?, outlook_bcc = ?,
+              reminder_count = ?, last_reminder_sent_at = ?,
+              bc_received = ?, bc_received_at = ?, avis_established_at = ?, avis_sent_at = ?,
+              ot_received = ?, ot_received_at = ?, whatsapp_prepared_at = ?,
+              whatsapp_sent_confirmed = ?, whatsapp_sent_at = ?, closed_at = ?,
+              updated_at = ?
+             WHERE id = ?`
+          ).run(
+            syncUid,
+            matchedVehicle?.id ?? existing.vehicle_id,
+            matricule,
+            marqueModele,
+            proprietaire,
+            affectation,
+            conducteur,
+            telephone,
+            natureIntervention,
+            tireReference,
+            kilometrage,
+            prestataire,
+            notes,
+            status,
+            rr.outlookOpenedAt ? String(rr.outlookOpenedAt) : null,
+            rr.outlookSentConfirmed ? 1 : 0,
+            rr.outlookSentAt ? String(rr.outlookSentAt) : null,
+            JSON.stringify(recConfig.to),
+            JSON.stringify(recConfig.cc),
+            JSON.stringify(recConfig.bcc),
+            Number.isFinite(Number(rr.reminderCount)) ? Math.max(0, Number(rr.reminderCount)) : 0,
+            rr.lastReminderSentAt ? String(rr.lastReminderSentAt) : null,
+            rr.bcReceived ? 1 : 0,
+            rr.bcReceivedAt ? String(rr.bcReceivedAt) : null,
+            rr.avisEstablishedAt ? String(rr.avisEstablishedAt) : null,
+            rr.avisSentAt ? String(rr.avisSentAt) : null,
+            rr.otReceived ? 1 : 0,
+            rr.otReceivedAt ? String(rr.otReceivedAt) : null,
+            rr.whatsappPreparedAt ? String(rr.whatsappPreparedAt) : null,
+            rr.whatsappSentConfirmed ? 1 : 0,
+            rr.whatsappSentAt ? String(rr.whatsappSentAt) : null,
+            rr.closedAt ? String(rr.closedAt) : null,
+            remoteUpdatedAt || nowIso,
+            existing.id
+          );
+          repairId = existing.id;
+          changedRepairs = true;
+          shouldWriteChildren = true;
+        }
       }
 
-      if (repairId > 0 && (!existing || isRemoteNewer(rr.localUpdatedAt, existing.updated_at))) {
+      if (repairId > 0 && shouldWriteChildren) {
         const interventions = Array.isArray(rr.interventions) ? rr.interventions : [];
         if (interventions.length > 0) {
           db.prepare('DELETE FROM repair_quotes WHERE repair_request_id = ?').run(repairId);
@@ -786,13 +850,16 @@ export function applyRemoteSync(payload: {
              VALUES (?, ?, ?, ?, ?, ?)`
           );
           interventions.forEach((it, idx) => {
+            const prestation = String(it?.prestation ?? '');
+            const quantite = String(it?.quantite || '1');
+            const sortOrder = Number.isFinite(Number(it?.sortOrder)) ? Number(it.sortOrder) : idx;
             const iRes = insInterv.run(
               repairId,
-              it.prestation,
-              it.quantite || '1',
-              Number(it.sortOrder ?? idx),
-              rr.localUpdatedAt || nowIso,
-              rr.localUpdatedAt || nowIso
+              prestation,
+              quantite,
+              sortOrder,
+              remoteUpdatedAt || nowIso,
+              remoteUpdatedAt || nowIso
             );
             intervIds.push(Number(iRes.lastInsertRowid));
           });
@@ -805,19 +872,28 @@ export function applyRemoteSync(payload: {
             `INSERT INTO repair_quote_items (quote_id, intervention_id, prestation, quantite, montant, sort_order)
              VALUES (?, ?, ?, ?, ?, ?)`
           );
-          for (const q of rr.quotes ?? []) {
+          const seenQuoteNumbers = new Set<number>();
+          const quotesList = Array.isArray(rr.quotes) ? rr.quotes : [];
+          quotesList.forEach((q, qIdx) => {
+            const qNum =
+              Number.isInteger(Number(q?.quoteNumber)) && Number(q.quoteNumber) > 0
+                ? Number(q.quoteNumber)
+                : qIdx + 1;
+            if (seenQuoteNumbers.has(qNum)) return;
+            seenQuoteNumbers.add(qNum);
+
             const qRes = insQuote.run(
               repairId,
-              Number(q.quoteNumber),
-              q.prestataire || '',
-              q.adresse || '',
-              q.numeroSntl || '',
-              rr.localUpdatedAt || nowIso,
-              rr.localUpdatedAt || nowIso
+              qNum,
+              String(q?.prestataire ?? ''),
+              String(q?.adresse ?? ''),
+              String(q?.numeroSntl ?? ''),
+              remoteUpdatedAt || nowIso,
+              remoteUpdatedAt || nowIso
             );
             const qId = Number(qRes.lastInsertRowid);
             interventions.forEach((it, idx) => {
-              const rawAmt = Array.isArray(q.amounts) ? q.amounts[idx] : null;
+              const rawAmt = Array.isArray(q?.amounts) ? q.amounts[idx] : null;
               const amt =
                 rawAmt !== null && rawAmt !== undefined && Number.isFinite(Number(rawAmt))
                   ? Number(rawAmt)
@@ -825,13 +901,13 @@ export function applyRemoteSync(payload: {
               insItem.run(
                 qId,
                 intervIds[idx],
-                it.prestation,
-                it.quantite || '1',
+                String(it?.prestation ?? ''),
+                String(it?.quantite || '1'),
                 amt,
                 idx
               );
             });
-          }
+          });
         }
       }
     }
@@ -840,7 +916,11 @@ export function applyRemoteSync(payload: {
   tx();
 
   if (changedVehicles || changedCustomFields || changedSettings) {
-    evaluateReminders();
+    try {
+      evaluateReminders();
+    } catch (err) {
+      console.error('[Sync evaluateReminders Error]', err);
+    }
     broadcastEvent('vehicle_updated', { source: 'firebase_sync' });
   }
   if (changedRepairs) {
@@ -861,7 +941,10 @@ export function registerSyncRoutes(app: Express): void {
       res.json(getSyncSnapshot());
     } catch (err) {
       console.error('[Sync Snapshot Error]', err);
-      res.status(500).json({ error: 'Impossible de lire le snapshot de synchronisation.' });
+      res.status(500).json({
+        error: 'Impossible de lire le snapshot de synchronisation.',
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 
@@ -871,7 +954,10 @@ export function registerSyncRoutes(app: Express): void {
       res.json({ ok: true, ...result });
     } catch (err) {
       console.error('[Sync Apply Error]', err);
-      res.status(500).json({ error: 'Impossible d’appliquer la synchronisation distante.' });
+      res.status(500).json({
+        error: 'Impossible d’appliquer la synchronisation distante.',
+        detail: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 }
