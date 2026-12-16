@@ -3,14 +3,17 @@ import type {
   CasablancaTime,
   CustomFieldDefinition,
   CustomFieldType,
+  HiddenSystemField,
   RepairInterventionItem,
   RepairQuote,
   RepairRecipientConfig,
   RepairRequest,
   RepairStats,
   RepairStatusCode,
+  SystemVehicleFieldName,
   Vehicle,
   VehicleCustomField,
+  VehicleFormField,
 } from '../types';
 import type {
   RemoteCache,
@@ -23,8 +26,54 @@ import type {
 
 const STORAGE_KEY = 'flotte_controle_standalone_v1';
 
+const SYSTEM_FIELD_PREFIX = '__sys_';
+
+const SYSTEM_FIELD_MAP: Record<string, SystemVehicleFieldName> = {
+  __sys_matricule: 'matricule',
+  __sys_marque_modele: 'marque_modele',
+  __sys_proprietaire: 'proprietaire',
+  __sys_affectation: 'affectation',
+  __sys_conducteur: 'conducteur',
+  __sys_telephone: 'telephone',
+  __sys_derniere_visite: 'derniere_visite',
+  __sys_prochaine_visite: 'prochaine_visite',
+  __sys_notes: 'notes',
+};
+
+const DEFAULT_VEHICLE_FORM_SCHEMA: Array<{
+  field_key: string;
+  field_name: string;
+  field_type: CustomFieldType;
+  options: string[];
+}> = [
+  { field_key: '__sys_matricule', field_name: 'Immatriculation', field_type: 'text', options: [] },
+  { field_key: 'sql', field_name: 'SQL', field_type: 'text', options: [] },
+  { field_key: '__sys_marque_modele', field_name: 'Marque / Modèle', field_type: 'text', options: [] },
+  { field_key: 'type_vehicule', field_name: 'Type véhicule', field_type: 'text', options: [] },
+  { field_key: '__sys_affectation', field_name: "Site / Agence d'affectation", field_type: 'text', options: [] },
+  { field_key: '__sys_derniere_visite', field_name: 'Date de la Dérnière VT', field_type: 'date', options: [] },
+  { field_key: '__sys_prochaine_visite', field_name: 'Date de la Prochaine VT', field_type: 'date', options: [] },
+  { field_key: 'annee_mec', field_name: 'Année MEC', field_type: 'text', options: [] },
+  { field_key: 'ref_marche', field_name: 'Réf. Marché', field_type: 'text', options: [] },
+  {
+    field_key: '__sys_proprietaire',
+    field_name: 'Prestataire',
+    field_type: 'select',
+    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+  },
+  { field_key: 'dt_deb_loc', field_name: 'Dt_Déb_Loc', field_type: 'date', options: [] },
+  { field_key: 'd_fin_loc', field_name: 'D_Fin_Loc', field_type: 'date', options: [] },
+  { field_key: 'n_carte', field_name: 'N° Carte', field_type: 'text', options: [] },
+  { field_key: 'pin', field_name: 'PIN', field_type: 'text', options: [] },
+  { field_key: 'date_d_exp', field_name: "Date d'exp", field_type: 'date', options: [] },
+  { field_key: '__sys_conducteur', field_name: 'Conducteur', field_type: 'text', options: [] },
+  { field_key: '__sys_telephone', field_name: 'Téléphone WhatsApp', field_type: 'phone', options: [] },
+  { field_key: '__sys_notes', field_name: 'Observations', field_type: 'text', options: [] },
+];
+
 interface StandaloneStore {
   nextId: number;
+  schemaSeeded?: boolean;
   vehicles: Array<SyncVehiclePayload & { id: number }>;
   customFields: Array<SyncCustomFieldPayload & { id: number }>;
   repairRequests: Array<SyncRepairRequestPayload & { id: number }>;
@@ -167,33 +216,85 @@ function defaultSettings(): SyncSettingsPayload {
   };
 }
 
+function seedDefaultFormSchema(store: StandaloneStore, nowIso: string): boolean {
+  if (store.schemaSeeded) return false;
+  const defaultKeys = new Set(DEFAULT_VEHICLE_FORM_SCHEMA.map((d) => d.field_key));
+  const extraFields = store.customFields.filter((f) => !defaultKeys.has(f.fieldKey));
+  const byKey = new Map(store.customFields.map((f) => [f.fieldKey, f]));
+
+  const seeded: Array<SyncCustomFieldPayload & { id: number }> = DEFAULT_VEHICLE_FORM_SCHEMA.map(
+    (item, idx) => {
+      const existing = byKey.get(item.field_key);
+      if (existing) {
+        return { ...existing, sortOrder: idx, isDeleted: false };
+      }
+      return {
+        id: allocId(store),
+        fieldKey: item.field_key,
+        fieldName: item.field_name,
+        fieldType: item.field_type,
+        options: [...item.options],
+        sortOrder: idx,
+        isDeleted: false,
+        localUpdatedAt: nowIso,
+      };
+    }
+  );
+
+  extraFields
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .forEach((ex, idx) => {
+      seeded.push({
+        ...ex,
+        sortOrder: DEFAULT_VEHICLE_FORM_SCHEMA.length + idx,
+      });
+    });
+
+  store.customFields = seeded;
+  store.deletions.customFields = store.deletions.customFields.filter(
+    (d) => !defaultKeys.has(d.syncUid)
+  );
+  store.schemaSeeded = true;
+  return true;
+}
+
 function loadStore(): StandaloneStore {
+  const nowIso = getCasablancaNowClient().iso;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as StandaloneStore;
       if (parsed && Array.isArray(parsed.vehicles)) {
-        return {
+        const store: StandaloneStore = {
           nextId: Number(parsed.nextId) || 1,
+          schemaSeeded: Boolean(parsed.schemaSeeded),
           vehicles: parsed.vehicles || [],
           customFields: parsed.customFields || [],
           repairRequests: parsed.repairRequests || [],
           settings: { ...defaultSettings(), ...(parsed.settings || {}) },
           deletions: parsed.deletions || { vehicles: [], customFields: [], repairRequests: [] },
         };
+        if (seedDefaultFormSchema(store, nowIso)) {
+          saveStore(store);
+        }
+        return store;
       }
     }
   } catch {
     // ignore corrupted cache
   }
-  return {
+  const fresh: StandaloneStore = {
     nextId: 1,
+    schemaSeeded: false,
     vehicles: [],
     customFields: [],
     repairRequests: [],
     settings: defaultSettings(),
     deletions: { vehicles: [], customFields: [], repairRequests: [] },
   };
+  seedDefaultFormSchema(fresh, nowIso);
+  return fresh;
 }
 
 function saveStore(store: StandaloneStore): void {
@@ -208,6 +309,43 @@ function allocId(store: StandaloneStore): number {
   const id = store.nextId;
   store.nextId += 1;
   return id;
+}
+
+function buildFormFields(store: StandaloneStore): VehicleFormField[] {
+  return store.customFields
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    .map((cf) => {
+      const sysField = SYSTEM_FIELD_MAP[cf.fieldKey] ?? null;
+      return {
+        id: cf.id,
+        field_key: cf.fieldKey,
+        field_name: cf.fieldName,
+        field_type: cf.fieldType,
+        options: Array.isArray(cf.options) ? cf.options : [],
+        sort_order: cf.sortOrder,
+        is_system: sysField !== null,
+        system_field: sysField,
+        is_required: sysField === 'matricule',
+      };
+    });
+}
+
+function buildHiddenSystemFields(store: StandaloneStore): HiddenSystemField[] {
+  const activeKeys = new Set(
+    store.customFields
+      .filter((f) => f.fieldKey.startsWith(SYSTEM_FIELD_PREFIX))
+      .map((f) => f.fieldKey)
+  );
+  return DEFAULT_VEHICLE_FORM_SCHEMA.filter(
+    (d) => d.field_key.startsWith(SYSTEM_FIELD_PREFIX) && !activeKeys.has(d.field_key)
+  ).map((d) => ({
+    field_key: d.field_key,
+    field_name: d.field_name,
+    field_type: d.field_type,
+    options: [...d.options],
+    system_field: SYSTEM_FIELD_MAP[d.field_key],
+  }));
 }
 
 function toAppSettings(s: SyncSettingsPayload): AppSettings {
@@ -235,34 +373,37 @@ function enrichVehicleClient(
   settings: SyncSettingsPayload,
   defs: Array<SyncCustomFieldPayload & { id: number }>
 ): Vehicle {
-  const daysRemaining = diffDaysYMD(todayYMD, v.prochaineVisite);
+  const hasValidDue = isValidYMD(v.prochaineVisite);
+  const daysRemaining = hasValidDue ? diffDaysYMD(todayYMD, v.prochaineVisite) : 999;
   const updatedBadgeDays = Number(settings.updatedBadgeDays || '7');
   let statusCode: Vehicle['statusCode'] = 'UP_TO_DATE';
-  let statusLabel = 'À jour';
-  let color: Vehicle['color'] = 'green';
+  let statusLabel = hasValidDue ? 'À jour' : 'Visite non planifiée';
+  let color: Vehicle['color'] = hasValidDue ? 'green' : 'blue';
 
-  if (daysRemaining < 0) {
-    statusCode = 'PENDING_UPDATE';
-    statusLabel = 'En attente de mise à jour';
-    color = 'red';
-  } else if (daysRemaining === 0) {
-    statusCode = 'DUE_TODAY';
-    statusLabel = "Échéance aujourd'hui";
-    color = 'red';
-  } else if (daysRemaining <= 3) {
-    statusCode = 'DUE_3_DAYS';
-    statusLabel = `Dans ${daysRemaining} jour${daysRemaining > 1 ? 's' : ''}`;
-    color = 'orange';
-  } else if (daysRemaining <= 7) {
-    statusCode = 'DUE_7_DAYS';
-    statusLabel = `Dans ${daysRemaining} jours`;
-    color = 'orange';
-  } else if (v.updatedDatesAt && isValidYMD(v.updatedDatesAt.slice(0, 10))) {
-    const since = diffDaysYMD(v.updatedDatesAt.slice(0, 10), todayYMD);
-    if (since >= 0 && since <= updatedBadgeDays) {
-      statusCode = 'UPDATED';
-      statusLabel = 'Informations mises à jour';
-      color = 'blue';
+  if (hasValidDue) {
+    if (daysRemaining < 0) {
+      statusCode = 'PENDING_UPDATE';
+      statusLabel = 'En attente de mise à jour';
+      color = 'red';
+    } else if (daysRemaining === 0) {
+      statusCode = 'DUE_TODAY';
+      statusLabel = "Échéance aujourd'hui";
+      color = 'red';
+    } else if (daysRemaining <= 3) {
+      statusCode = 'DUE_3_DAYS';
+      statusLabel = `Dans ${daysRemaining} jour${daysRemaining > 1 ? 's' : ''}`;
+      color = 'orange';
+    } else if (daysRemaining <= 7) {
+      statusCode = 'DUE_7_DAYS';
+      statusLabel = `Dans ${daysRemaining} jours`;
+      color = 'orange';
+    } else if (v.updatedDatesAt && isValidYMD(v.updatedDatesAt.slice(0, 10))) {
+      const since = diffDaysYMD(v.updatedDatesAt.slice(0, 10), todayYMD);
+      if (since >= 0 && since <= updatedBadgeDays) {
+        statusCode = 'UPDATED';
+        statusLabel = 'Informations mises à jour';
+        color = 'blue';
+      }
     }
   }
 
@@ -275,11 +416,13 @@ function enrichVehicleClient(
           ? 'J_MINUS_3'
           : 'J_MINUS_7';
 
-  const dateFR = formatDateFR(v.prochaineVisite);
+  const dateFR = hasValidDue ? formatDateFR(v.prochaineVisite) : 'Non planifiée';
   const whatsappMessage = `Bonjour,\n\nla visite technique du véhicule ${v.matricule} est prévue le ${dateFR}.`;
   const defByKey = new Map(defs.map((d) => [d.fieldKey, d]));
 
-  const custom_fields: VehicleCustomField[] = Object.entries(v.customFieldValues || {}).map(
+  const custom_fields: VehicleCustomField[] = Object.entries(v.customFieldValues || {})
+    .filter(([key]) => !key.startsWith(SYSTEM_FIELD_PREFIX))
+    .map(
     ([key, val], idx) => {
       const def = defByKey.get(key);
       const meta = v.customFieldMeta?.[key];
@@ -391,7 +534,7 @@ function enrichRepairClient(
     `Entretien demandé : ${r.natureIntervention}${refLine}\n\n` +
     `Kilométrage : ${Math.round(r.kilometrage).toLocaleString('fr-FR')} km\n\n` +
     `Affectation du véhicule : ${r.affectation || 'Non renseignée'}\n\n` +
-    `Conducteur : ${r.conducteur}\n\nN° TEL : ${r.telephone}`;
+    `Conducteur : ${r.conducteur || 'Non renseigné'}\n\nN° TEL : ${r.telephone || 'Non renseigné'}`;
 
   const matchedVeh = vehicles.find(
     (v) => v.syncUid === r.vehicleSyncUid || v.matricule === r.matricule
@@ -548,6 +691,7 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
   let changedSettings = false;
 
   // 1. Custom fields
+  let hasRemoteSysFields = false;
   for (const cf of cache.customFields.values()) {
     const idx = store.customFields.findIndex((x) => x.fieldKey === cf.fieldKey);
     if (cf.isDeleted) {
@@ -556,6 +700,9 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
         changedCustomFields = true;
       }
       continue;
+    }
+    if (cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX)) {
+      hasRemoteSysFields = true;
     }
     const localDel = store.deletions.customFields.find((d) => d.syncUid === cf.fieldKey);
     if (localDel && localDel.deletedAt > cf.localUpdatedAt) continue;
@@ -568,6 +715,9 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
       store.customFields[idx] = { ...cf, id: store.customFields[idx].id };
       changedCustomFields = true;
     }
+  }
+  if (hasRemoteSysFields) {
+    store.schemaSeeded = true;
   }
 
   // 2. Vehicles
@@ -688,9 +838,264 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     });
   }
 
-  // Custom field definitions
+  // Unified vehicle form fields
+  if (path === '/api/vehicle-form-fields' && method === 'GET') {
+    return jsonResponse({
+      fields: buildFormFields(store),
+      hiddenSystemFields: buildHiddenSystemFields(store),
+    });
+  }
+
+  if (path === '/api/vehicle-form-fields' && method === 'POST') {
+    const body = parseBody(init);
+    const fieldName = String(body.field_name ?? '').trim();
+    if (!fieldName) return jsonResponse({ error: 'Veuillez saisir le nom du champ.' }, 400);
+    const fieldKey = normalizeFieldKey(fieldName);
+    if (
+      store.customFields.some(
+        (f) => f.fieldKey === fieldKey || f.fieldName.trim().toLowerCase() === fieldName.toLowerCase()
+      )
+    ) {
+      return jsonResponse({ error: `Un champ « ${fieldName} » existe déjà dans le formulaire.` }, 409);
+    }
+    const sorted = store.customFields
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+    const rawInsert = body.insert_index;
+    const insertAt =
+      rawInsert !== undefined &&
+      rawInsert !== null &&
+      Number.isInteger(Number(rawInsert)) &&
+      Number(rawInsert) >= 0 &&
+      Number(rawInsert) <= sorted.length
+        ? Number(rawInsert)
+        : sorted.length;
+
+    const newField: SyncCustomFieldPayload & { id: number } = {
+      id: allocId(store),
+      fieldKey,
+      fieldName,
+      fieldType: (body.field_type as CustomFieldType) || 'text',
+      options: Array.isArray(body.options) ? body.options.map(String).filter(Boolean) : [],
+      sortOrder: insertAt,
+      isDeleted: false,
+      localUpdatedAt: now.iso,
+    };
+
+    sorted.splice(insertAt, 0, newField);
+    sorted.forEach((f, idx) => {
+      f.sortOrder = idx;
+      f.localUpdatedAt = now.iso;
+    });
+    store.customFields = sorted;
+    store.deletions.customFields = store.deletions.customFields.filter((d) => d.syncUid !== fieldKey);
+    notifyMutated();
+    const fields = buildFormFields(store);
+    return jsonResponse(
+      {
+        definition: fields.find((f) => f.id === newField.id),
+        fields,
+        hiddenSystemFields: buildHiddenSystemFields(store),
+      },
+      201
+    );
+  }
+
+  if (path === '/api/vehicle-form-fields/reorder' && method === 'PUT') {
+    const body = parseBody(init);
+    const ids = Array.isArray(body.ids) ? body.ids.map(Number) : [];
+    const seen = new Set<number>();
+    let idx = 0;
+    for (const id of ids) {
+      if (!seen.has(id)) {
+        const f = store.customFields.find((x) => x.id === id);
+        if (f) {
+          seen.add(id);
+          f.sortOrder = idx++;
+          f.localUpdatedAt = now.iso;
+        }
+      }
+    }
+    store.customFields
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+      .forEach((f) => {
+        if (!seen.has(f.id)) {
+          f.sortOrder = idx++;
+          f.localUpdatedAt = now.iso;
+        }
+      });
+    notifyMutated();
+    return jsonResponse({
+      fields: buildFormFields(store),
+      hiddenSystemFields: buildHiddenSystemFields(store),
+    });
+  }
+
+  if (path === '/api/vehicle-form-fields/reset-default' && method === 'POST') {
+    const defaultKeys = new Set(DEFAULT_VEHICLE_FORM_SCHEMA.map((d) => d.field_key));
+    const extras = store.customFields
+      .filter((f) => !defaultKeys.has(f.fieldKey))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+    const byKey = new Map(store.customFields.map((f) => [f.fieldKey, f]));
+
+    const nextFields: Array<SyncCustomFieldPayload & { id: number }> = DEFAULT_VEHICLE_FORM_SCHEMA.map(
+      (item, idx) => {
+        const existing = byKey.get(item.field_key);
+        return {
+          id: existing?.id ?? allocId(store),
+          fieldKey: item.field_key,
+          fieldName: item.field_name,
+          fieldType: item.field_type,
+          options: [...item.options],
+          sortOrder: idx,
+          isDeleted: false,
+          localUpdatedAt: now.iso,
+        };
+      }
+    );
+    extras.forEach((ex, idx) => {
+      nextFields.push({
+        ...ex,
+        sortOrder: DEFAULT_VEHICLE_FORM_SCHEMA.length + idx,
+        localUpdatedAt: now.iso,
+      });
+    });
+
+    store.customFields = nextFields;
+    store.deletions.customFields = store.deletions.customFields.filter(
+      (d) => !defaultKeys.has(d.syncUid)
+    );
+    store.schemaSeeded = true;
+    notifyMutated();
+    return jsonResponse({
+      fields: buildFormFields(store),
+      hiddenSystemFields: buildHiddenSystemFields(store),
+    });
+  }
+
+  const restoreMatch = path.match(/^\/api\/vehicle-form-fields\/restore\/([^/]+)$/);
+  if (restoreMatch && method === 'POST') {
+    const key = decodeURIComponent(restoreMatch[1]);
+    const spec = DEFAULT_VEHICLE_FORM_SCHEMA.find(
+      (d) => d.field_key === key && d.field_key.startsWith(SYSTEM_FIELD_PREFIX)
+    );
+    if (!spec) return jsonResponse({ error: 'Champ système introuvable.' }, 404);
+    let existing = store.customFields.find((f) => f.fieldKey === key);
+    if (!existing) {
+      const maxOrder = store.customFields.reduce((m, f) => Math.max(m, f.sortOrder), -1);
+      existing = {
+        id: allocId(store),
+        fieldKey: spec.field_key,
+        fieldName: spec.field_name,
+        fieldType: spec.field_type,
+        options: [...spec.options],
+        sortOrder: maxOrder + 1,
+        isDeleted: false,
+        localUpdatedAt: now.iso,
+      };
+      store.customFields.push(existing);
+    } else {
+      existing.localUpdatedAt = now.iso;
+    }
+    store.deletions.customFields = store.deletions.customFields.filter((d) => d.syncUid !== key);
+    notifyMutated();
+    const fields = buildFormFields(store);
+    return jsonResponse({
+      field: fields.find((f) => f.id === existing!.id),
+      fields,
+      hiddenSystemFields: buildHiddenSystemFields(store),
+    });
+  }
+
+  const vffMatch = path.match(/^\/api\/vehicle-form-fields\/(\d+)$/);
+  if (vffMatch) {
+    const id = Number(vffMatch[1]);
+    const cf = store.customFields.find((f) => f.id === id);
+    if (!cf) return jsonResponse({ error: 'Champ introuvable.' }, 404);
+
+    if (method === 'PUT') {
+      const body = parseBody(init);
+      const nextName = String(body.field_name ?? cf.fieldName).trim();
+      if (!nextName) return jsonResponse({ error: 'Veuillez saisir le nom du champ.' }, 400);
+      const isSystem = cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX);
+      const nextKey = isSystem ? cf.fieldKey : normalizeFieldKey(nextName);
+      if (
+        store.customFields.some(
+          (f) =>
+            f.id !== id &&
+            (f.fieldName.trim().toLowerCase() === nextName.toLowerCase() ||
+              (!isSystem && f.fieldKey === nextKey))
+        )
+      ) {
+        return jsonResponse({ error: `Un autre champ utilise déjà le nom « ${nextName} ».` }, 409);
+      }
+      const oldKey = cf.fieldKey;
+      cf.fieldKey = nextKey;
+      cf.fieldName = nextName;
+      cf.fieldType = (body.field_type as CustomFieldType) || cf.fieldType;
+      cf.options =
+        cf.fieldType === 'select' && Array.isArray(body.options)
+          ? Array.from(new Set(body.options.map((x) => String(x ?? '').trim()).filter(Boolean)))
+          : cf.fieldType === 'select'
+            ? cf.options
+            : [];
+      cf.localUpdatedAt = now.iso;
+
+      if (!isSystem && oldKey !== nextKey) {
+        store.deletions.customFields.push({ syncUid: oldKey, deletedAt: now.iso });
+        store.deletions.customFields = store.deletions.customFields.filter((d) => d.syncUid !== nextKey);
+        store.vehicles.forEach((v) => {
+          if (v.customFieldValues && oldKey in v.customFieldValues) {
+            v.customFieldValues[nextKey] = v.customFieldValues[oldKey];
+            delete v.customFieldValues[oldKey];
+          }
+          if (v.customFieldMeta && oldKey in v.customFieldMeta) {
+            v.customFieldMeta[nextKey] = { ...v.customFieldMeta[oldKey], fieldName: nextName };
+            delete v.customFieldMeta[oldKey];
+          }
+        });
+      }
+
+      notifyMutated();
+      const fields = buildFormFields(store);
+      return jsonResponse({
+        definition: fields.find((f) => f.id === id),
+        fields,
+        hiddenSystemFields: buildHiddenSystemFields(store),
+      });
+    }
+
+    if (method === 'DELETE') {
+      if (cf.fieldKey === '__sys_matricule') {
+        return jsonResponse(
+          {
+            error: `Le champ « ${cf.fieldName} » est obligatoire pour identifier chaque véhicule et ne peut pas être supprimé.`,
+          },
+          400
+        );
+      }
+      store.customFields = store.customFields.filter((f) => f.id !== id);
+      store.deletions.customFields.push({ syncUid: cf.fieldKey, deletedAt: now.iso });
+      if (!cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX)) {
+        store.vehicles.forEach((v) => {
+          if (v.customFieldValues) delete v.customFieldValues[cf.fieldKey];
+          if (v.customFieldMeta) delete v.customFieldMeta[cf.fieldKey];
+        });
+      }
+      notifyMutated();
+      return jsonResponse({
+        deleted: true,
+        fields: buildFormFields(store),
+        hiddenSystemFields: buildHiddenSystemFields(store),
+      });
+    }
+  }
+
+  // Custom field definitions (non-system compatibility)
   if (path === '/api/custom-field-definitions' && method === 'GET') {
     const defs: CustomFieldDefinition[] = store.customFields
+      .filter((cf) => !cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX))
       .slice()
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((cf) => ({
@@ -725,6 +1130,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     store.customFields.push(def);
     store.deletions.customFields = store.deletions.customFields.filter((d) => d.syncUid !== fieldKey);
     notifyMutated();
+    const nonSys = store.customFields.filter((cf) => !cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX));
     return jsonResponse(
       {
         definition: {
@@ -735,7 +1141,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
           options: def.options,
           sort_order: def.sortOrder,
         },
-        definitions: store.customFields.map((cf) => ({
+        definitions: nonSys.map((cf) => ({
           id: cf.id,
           field_key: cf.fieldKey,
           field_name: cf.fieldName,
@@ -761,6 +1167,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     notifyMutated();
     return jsonResponse({
       definitions: store.customFields
+        .filter((cf) => !cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX))
         .slice()
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((cf) => ({
@@ -795,26 +1202,34 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
           options: cf.options,
           sort_order: cf.sortOrder,
         },
-        definitions: store.customFields,
+        definitions: store.customFields.filter((x) => !x.fieldKey.startsWith(SYSTEM_FIELD_PREFIX)),
       });
     }
     if (method === 'DELETE') {
+      if (cf.fieldKey === '__sys_matricule') {
+        return jsonResponse({ error: 'Ce champ obligatoire ne peut pas être supprimé.' }, 400);
+      }
       store.customFields = store.customFields.filter((f) => f.id !== id);
       store.deletions.customFields.push({ syncUid: cf.fieldKey, deletedAt: now.iso });
       notifyMutated();
-      return jsonResponse({ deleted: true, definitions: store.customFields });
+      return jsonResponse({
+        deleted: true,
+        definitions: store.customFields.filter((x) => !x.fieldKey.startsWith(SYSTEM_FIELD_PREFIX)),
+      });
     }
   }
 
   if (path === '/api/vehicle-custom-field-catalog' && method === 'GET') {
     return jsonResponse({
-      fields: store.customFields.map((cf) => ({
-        id: cf.id,
-        field_key: cf.fieldKey,
-        field_name: cf.fieldName,
-        field_type: cf.fieldType,
-        options: cf.options,
-      })),
+      fields: store.customFields
+        .filter((cf) => !cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX))
+        .map((cf) => ({
+          id: cf.id,
+          field_key: cf.fieldKey,
+          field_name: cf.fieldName,
+          field_type: cf.fieldType,
+          options: cf.options,
+        })),
     });
   }
 

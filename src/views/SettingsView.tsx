@@ -6,11 +6,14 @@ import {
   Check,
   Database,
   Download,
+  GripVertical,
   ListPlus,
+  Lock,
   Mail,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Trash2,
   Upload,
@@ -21,9 +24,10 @@ import type {
   AppSettings,
   BackupEntry,
   CasablancaTime,
-  CustomFieldDefinition,
   CustomFieldType,
+  HiddenSystemField,
   RepairRecipientConfig,
+  VehicleFormField,
 } from '../types';
 import {
   formatBytes,
@@ -52,13 +56,18 @@ const CUSTOM_FIELD_TYPES: CustomFieldType[] = [
 ];
 
 const FIELD_SUGGESTIONS = [
+  'SQL',
+  'Type véhicule',
+  'Année MEC',
+  'Réf. Marché',
+  'Dt_Déb_Loc',
+  'D_Fin_Loc',
+  'N° Carte',
+  'PIN',
+  "Date d'exp",
   'Carte grise',
   'Assurance',
-  'Service',
-  'Numéro de châssis',
   'Kilométrage',
-  "Date d'acquisition",
-  'État du véhicule',
 ];
 
 function parseOptionsInput(text: string): string[] {
@@ -316,12 +325,14 @@ export function SettingsView({
       : 'unsupported'
   );
 
-  // Global custom field definitions state
-  const [fieldDefinitions, setFieldDefinitions] = useState<CustomFieldDefinition[]>([]);
+  // Global vehicle form fields state
+  const [fieldDefinitions, setFieldDefinitions] = useState<VehicleFormField[]>([]);
+  const [hiddenSystemFields, setHiddenSystemFields] = useState<HiddenSystemField[]>([]);
   const [loadingFields, setLoadingFields] = useState(true);
   const [newFieldName, setNewFieldName] = useState('');
   const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
   const [newFieldOptions, setNewFieldOptions] = useState('');
+  const [newFieldInsertPos, setNewFieldInsertPos] = useState('end');
   const [fieldBusy, setFieldBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [fieldSuccess, setFieldSuccess] = useState<string | null>(null);
@@ -330,6 +341,9 @@ export function SettingsView({
   const [editFieldType, setEditFieldType] = useState<CustomFieldType>('text');
   const [editFieldOptions, setEditFieldOptions] = useState('');
   const [confirmDeleteFieldId, setConfirmDeleteFieldId] = useState<number | null>(null);
+  const [confirmResetSchema, setConfirmResetSchema] = useState(false);
+  const [draggedFieldId, setDraggedFieldId] = useState<number | null>(null);
+  const [dragOverFieldId, setDragOverFieldId] = useState<number | null>(null);
 
   const loadBackups = () => {
     fetch('/api/backups')
@@ -347,9 +361,12 @@ export function SettingsView({
 
   const loadFieldDefinitions = () => {
     setLoadingFields(true);
-    fetch('/api/custom-field-definitions')
+    fetch('/api/vehicle-form-fields')
       .then((res) => res.json())
-      .then((data) => setFieldDefinitions(data.definitions || []))
+      .then((data) => {
+        setFieldDefinitions(data.fields || []);
+        setHiddenSystemFields(data.hiddenSystemFields || []);
+      })
       .catch(() => {})
       .finally(() => setLoadingFields(false));
   };
@@ -381,7 +398,7 @@ export function SettingsView({
   const handleAddGlobalField = async () => {
     const trimmed = newFieldName.trim();
     if (!trimmed) {
-      setFieldError('Veuillez saisir le nom du champ personnalisé.');
+      setFieldError('Veuillez saisir le nom du champ.');
       return;
     }
     const options = newFieldType === 'select' ? parseOptionsInput(newFieldOptions) : [];
@@ -390,17 +407,27 @@ export function SettingsView({
       return;
     }
 
+    let insert_index: number | undefined = undefined;
+    if (newFieldInsertPos === 'start') {
+      insert_index = 0;
+    } else if (newFieldInsertPos.startsWith('after:')) {
+      const afterId = Number(newFieldInsertPos.slice(6));
+      const idx = fieldDefinitions.findIndex((f) => f.id === afterId);
+      if (idx >= 0) insert_index = idx + 1;
+    }
+
     setFieldBusy(true);
     setFieldError(null);
     setFieldSuccess(null);
     try {
-      const res = await fetch('/api/custom-field-definitions', {
+      const res = await fetch('/api/vehicle-form-fields', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           field_name: trimmed,
           field_type: newFieldType,
           options,
+          insert_index,
         }),
       });
       const data = await res.json();
@@ -408,10 +435,12 @@ export function SettingsView({
         setFieldError(data.error || "Impossible d'ajouter ce champ.");
         return;
       }
-      setFieldDefinitions(data.definitions || []);
+      setFieldDefinitions(data.fields || []);
+      setHiddenSystemFields(data.hiddenSystemFields || []);
       setNewFieldName('');
       setNewFieldType('text');
       setNewFieldOptions('');
+      setNewFieldInsertPos('end');
       setFieldSuccess(`Champ « ${trimmed} » ajouté au formulaire de tous les véhicules.`);
       onCustomFieldsUpdated?.();
     } catch {
@@ -437,7 +466,7 @@ export function SettingsView({
     setFieldError(null);
     setFieldSuccess(null);
     try {
-      const res = await fetch(`/api/custom-field-definitions/${id}`, {
+      const res = await fetch(`/api/vehicle-form-fields/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -451,7 +480,8 @@ export function SettingsView({
         setFieldError(data.error || 'Impossible de modifier ce champ.');
         return;
       }
-      setFieldDefinitions(data.definitions || []);
+      setFieldDefinitions(data.fields || []);
+      setHiddenSystemFields(data.hiddenSystemFields || []);
       setEditingFieldId(null);
       setFieldSuccess(`Champ « ${trimmed} » mis à jour sur l’ensemble de l’application.`);
       onCustomFieldsUpdated?.();
@@ -462,28 +492,49 @@ export function SettingsView({
     }
   };
 
+  const persistFieldOrder = async (reordered: VehicleFormField[]) => {
+    setFieldDefinitions(reordered);
+    try {
+      const res = await fetch('/api/vehicle-form-fields/reorder', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: reordered.map((d) => d.id) }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.fields)) {
+        setFieldDefinitions(data.fields);
+        setHiddenSystemFields(data.hiddenSystemFields || []);
+        onCustomFieldsUpdated?.();
+      }
+    } catch {
+      loadFieldDefinitions();
+    }
+  };
+
   const handleMoveField = async (index: number, direction: -1 | 1) => {
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= fieldDefinitions.length) return;
     const reordered = [...fieldDefinitions];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIdx, 0, moved);
-    setFieldDefinitions(reordered);
+    await persistFieldOrder(reordered);
+  };
 
-    try {
-      const res = await fetch('/api/custom-field-definitions/reorder', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: reordered.map((d) => d.id) }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.definitions)) {
-        setFieldDefinitions(data.definitions);
-        onCustomFieldsUpdated?.();
-      }
-    } catch {
-      loadFieldDefinitions();
+  const handleDropField = async (targetFieldId: number) => {
+    if (draggedFieldId === null || draggedFieldId === targetFieldId) {
+      setDraggedFieldId(null);
+      setDragOverFieldId(null);
+      return;
     }
+    const fromIdx = fieldDefinitions.findIndex((f) => f.id === draggedFieldId);
+    const toIdx = fieldDefinitions.findIndex((f) => f.id === targetFieldId);
+    setDraggedFieldId(null);
+    setDragOverFieldId(null);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const reordered = [...fieldDefinitions];
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
+    await persistFieldOrder(reordered);
   };
 
   const handleDeleteFieldDefinition = async (id: number, keepValues: boolean) => {
@@ -492,7 +543,7 @@ export function SettingsView({
     setFieldSuccess(null);
     try {
       const res = await fetch(
-        `/api/custom-field-definitions/${id}${keepValues ? '?keepValues=1' : ''}`,
+        `/api/vehicle-form-fields/${id}${keepValues ? '?keepValues=1' : ''}`,
         { method: 'DELETE' }
       );
       const data = await res.json();
@@ -500,7 +551,8 @@ export function SettingsView({
         setFieldError(data.error || 'Impossible de supprimer ce champ.');
         return;
       }
-      setFieldDefinitions(data.definitions || []);
+      setFieldDefinitions(data.fields || []);
+      setHiddenSystemFields(data.hiddenSystemFields || []);
       setConfirmDeleteFieldId(null);
       setFieldSuccess(
         keepValues
@@ -510,6 +562,53 @@ export function SettingsView({
       onCustomFieldsUpdated?.();
     } catch {
       setFieldError('Erreur réseau lors de la suppression.');
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleRestoreSystemField = async (fieldKey: string) => {
+    setFieldBusy(true);
+    setFieldError(null);
+    setFieldSuccess(null);
+    try {
+      const res = await fetch(`/api/vehicle-form-fields/restore/${encodeURIComponent(fieldKey)}`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFieldError(data.error || 'Impossible de réactiver ce champ.');
+        return;
+      }
+      setFieldDefinitions(data.fields || []);
+      setHiddenSystemFields(data.hiddenSystemFields || []);
+      setFieldSuccess('Champ réactivé dans le formulaire.');
+      onCustomFieldsUpdated?.();
+    } catch {
+      setFieldError('Erreur réseau.');
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleResetDefaultSchema = async () => {
+    setFieldBusy(true);
+    setFieldError(null);
+    setFieldSuccess(null);
+    try {
+      const res = await fetch('/api/vehicle-form-fields/reset-default', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setFieldError(data.error || 'Impossible de réinitialiser.');
+        return;
+      }
+      setFieldDefinitions(data.fields || []);
+      setHiddenSystemFields(data.hiddenSystemFields || []);
+      setConfirmResetSchema(false);
+      setFieldSuccess('Grille par défaut (15 colonnes + suivi) restaurée.');
+      onCustomFieldsUpdated?.();
+    } catch {
+      setFieldError('Erreur réseau.');
     } finally {
       setFieldBusy(false);
     }
@@ -917,30 +1016,64 @@ export function SettingsView({
         </div>
       </form>
 
-      {/* Global Vehicle Custom Fields Section */}
+      {/* Global Vehicle Form Fields Section */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <ListPlus className="w-4 h-4 text-blue-600" />
               <h2 className="text-base font-semibold text-slate-900">
-                Champs personnalisés des fiches véhicules
+                Champs et classement des fiches véhicules
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Tout champ ajouté ici ou depuis le formulaire d’un véhicule devient automatiquement
-              disponible dans « Informations supplémentaires » pour tous les véhicules de la flotte.
+              Ajoutez, modifiez, supprimez et glissez-déposez n&apos;importe quel champ pour définir l&apos;ordre exact du formulaire, du tableau et des imports/exports Excel.
             </p>
           </div>
-          <span className="text-xs font-mono-tabular text-slate-500 shrink-0">
-            {fieldDefinitions.length} champ(s) actif(s)
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-mono-tabular text-slate-500">
+              {fieldDefinitions.length} champ(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => setConfirmResetSchema((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Ordre par défaut
+            </button>
+          </div>
         </div>
 
-        {/* Add new global custom field */}
+        {confirmResetSchema && (
+          <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-amber-900">
+              Rétablir les 15 colonnes Excel d&apos;origine + 3 champs de suivi dans l&apos;ordre par défaut ?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmResetSchema(false)}
+                className="px-2.5 py-1 bg-white border border-amber-300 rounded text-amber-900"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={fieldBusy}
+                onClick={handleResetDefaultSchema}
+                className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded"
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Add new global field */}
         <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-5">
+            <div className="sm:col-span-4">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Nom du nouveau champ
               </label>
@@ -968,7 +1101,7 @@ export function SettingsView({
               </datalist>
             </div>
 
-            <div className="sm:col-span-4">
+            <div className="sm:col-span-3">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Type de donnée
               </label>
@@ -986,6 +1119,25 @@ export function SettingsView({
             </div>
 
             <div className="sm:col-span-3">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Position
+              </label>
+              <select
+                value={newFieldInsertPos}
+                onChange={(e) => setNewFieldInsertPos(e.target.value)}
+                className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <option value="end">À la fin ({fieldDefinitions.length + 1})</option>
+                <option value="start">Au début (1)</option>
+                {fieldDefinitions.map((f, i) => (
+                  <option key={f.id} value={`after:${f.id}`}>
+                    Après #{i + 1} ({f.field_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
               <button
                 type="button"
                 disabled={fieldBusy}
@@ -993,7 +1145,7 @@ export function SettingsView({
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-60"
               >
                 <Plus className="w-4 h-4" />
-                Ajouter le champ
+                Ajouter
               </button>
             </div>
           </div>
@@ -1032,17 +1184,41 @@ export function SettingsView({
           </div>
         ) : fieldDefinitions.length === 0 ? (
           <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-xs text-slate-500">
-            Aucun champ personnalisé global défini pour le moment. Ajoutez un champ ci-dessus ou depuis
-            la fiche d’un véhicule pour qu’il apparaisse automatiquement dans tous les formulaires.
+            Aucun champ configuré pour le moment.
           </div>
         ) : (
           <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
             {fieldDefinitions.map((def, idx) => {
               const isEditing = editingFieldId === def.id;
               const isConfirmDelete = confirmDeleteFieldId === def.id;
+              const isDragging = draggedFieldId === def.id;
+              const isDragOver = dragOverFieldId === def.id && draggedFieldId !== def.id;
 
               return (
-                <div key={def.id} className="p-3.5 bg-white hover:bg-slate-50/60 transition-colors">
+                <div
+                  key={def.id}
+                  draggable={!isEditing}
+                  onDragStart={() => setDraggedFieldId(def.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverFieldId !== def.id) setDragOverFieldId(def.id);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void handleDropField(def.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedFieldId(null);
+                    setDragOverFieldId(null);
+                  }}
+                  className={`p-3.5 transition-colors ${
+                    isDragging
+                      ? 'opacity-50 bg-blue-50'
+                      : isDragOver
+                        ? 'bg-blue-50/70 border-t-2 border-t-blue-500'
+                        : 'bg-white hover:bg-slate-50/60'
+                  }`}
+                >
                   {isEditing ? (
                     <div className="space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
@@ -1111,23 +1287,40 @@ export function SettingsView({
                     </div>
                   ) : (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-900">
-                            {def.field_name}
-                          </span>
-                          <span className="text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
-                            {getCustomFieldTypeLabel(def.field_type)}
-                          </span>
-                          <span className="text-[11px] font-mono-tabular text-slate-500">
-                            {def.usage_count ?? 0} véhicule(s) renseigné(s)
-                          </span>
-                        </div>
-                        {def.field_type === 'select' && def.options.length > 0 && (
-                          <div className="text-xs text-slate-500">
-                            Options : {def.options.join(' · ')}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 shrink-0"
+                          title="Glisser-déposer pour classer"
+                        >
+                          <GripVertical className="w-4 h-4" />
+                        </span>
+                        <span className="inline-flex items-center justify-center w-6 h-6 text-[11px] font-mono-tabular font-semibold bg-slate-100 text-slate-700 rounded-md shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {def.field_name}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                              {getCustomFieldTypeLabel(def.field_type)}
+                            </span>
+                            {def.is_required && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                                <Lock className="w-3 h-3" />
+                                Obligatoire
+                              </span>
+                            )}
+                            <span className="text-[11px] font-mono-tabular text-slate-500">
+                              {def.usage_count ?? 0} véhicule(s)
+                            </span>
                           </div>
-                        )}
+                          {def.field_type === 'select' && def.options.length > 0 && (
+                            <div className="text-xs text-slate-500">
+                              Options : {def.options.join(' · ')}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -1167,17 +1360,19 @@ export function SettingsView({
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmDeleteFieldId(isConfirmDelete ? null : def.id)
-                          }
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
-                          title="Supprimer"
-                          aria-label={`Supprimer ${def.field_name}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!def.is_required && def.field_key !== '__sys_matricule' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDeleteFieldId(isConfirmDelete ? null : def.id)
+                            }
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
+                            title="Supprimer"
+                            aria-label={`Supprimer ${def.field_name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1185,14 +1380,10 @@ export function SettingsView({
                   {isConfirmDelete && !isEditing && (
                     <div className="mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-red-50/70 rounded-lg p-3">
                       <span className="text-xs text-red-900">
-                        Supprimer « {def.field_name} » du formulaire global
-                        {(def.usage_count ?? 0) > 0
-                          ? ` (${def.usage_count} véhicule(s) utilisent ce champ)`
-                          : ''}{' '}
-                        ?
+                        Supprimer « {def.field_name} » du formulaire ?
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
-                        {(def.usage_count ?? 0) > 0 && (
+                        {!def.is_system && (def.usage_count ?? 0) > 0 && (
                           <button
                             type="button"
                             disabled={fieldBusy}
@@ -1208,7 +1399,7 @@ export function SettingsView({
                           onClick={() => handleDeleteFieldDefinition(def.id, false)}
                           className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg"
                         >
-                          Supprimer partout
+                          Supprimer
                         </button>
                         <button
                           type="button"
@@ -1223,6 +1414,28 @@ export function SettingsView({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hiddenSystemFields.length > 0 && (
+          <div className="border border-dashed border-slate-300 rounded-xl p-4 space-y-2 bg-slate-50/60">
+            <h3 className="text-xs font-semibold text-slate-700">
+              Champs standards masqués (cliquer pour réactiver)
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {hiddenSystemFields.map((hf) => (
+                <button
+                  key={hf.field_key}
+                  type="button"
+                  disabled={fieldBusy}
+                  onClick={() => handleRestoreSystemField(hf.field_key)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {hf.field_name}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </section>

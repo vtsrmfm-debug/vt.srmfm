@@ -1,9 +1,13 @@
 import * as XLSX from 'xlsx';
 import {
+  DEFAULT_VEHICLE_FORM_SCHEMA,
+  SYSTEM_FIELD_MAP,
   normalizeCustomFieldKey,
   type CustomFieldDefinitionDTO,
   type CustomFieldType,
+  type SystemVehicleFieldName,
   type VehicleCustomFieldDTO,
+  type VehicleFormFieldDTO,
   type VehicleRow,
 } from './db.ts';
 import { formatDateFR, parseFlexibleDate } from './utils.ts';
@@ -17,6 +21,7 @@ export interface ParsedVehicleImport {
   telephone: string;
   derniere_visite: string;
   prochaine_visite: string;
+  notes: string;
   customFields: Record<string, string>;
 }
 
@@ -46,18 +51,26 @@ const EXACT_STANDARD_HEADERS = new Set([
   'vehicule',
   'proprietaire leasing',
   'proprietaire',
+  'prestataire',
   'leasing',
   'loueur',
   'affectation',
+  'site agence d affectation',
   'nom du conducteur',
   'conducteur',
   'chauffeur',
   'numero de telephone whatsapp du conducteur',
+  'telephone whatsapp',
   'telephone',
   'date de la derniere visite technique',
+  'date de la derniere vt',
   'derniere visite',
+  'derniere vt',
   'date de la prochaine visite technique',
+  'date de la prochaine vt',
   'prochaine visite',
+  'prochaine vt',
+  'observations',
   'statut',
 ]);
 
@@ -65,13 +78,15 @@ function resolveFieldKey(
   normalizedHeader: string
 ): Exclude<keyof ParsedVehicleImport, 'customFields'> | null {
   if (
-    normalizedHeader.includes('derniere') ||
+    normalizedHeader.includes('derniere vt') ||
+    normalizedHeader.includes('derniere visite') ||
     normalizedHeader.includes('precedente')
   ) {
     return 'derniere_visite';
   }
   if (
-    normalizedHeader.includes('prochaine') ||
+    normalizedHeader.includes('prochaine vt') ||
+    normalizedHeader.includes('prochaine visite') ||
     normalizedHeader.includes('echeance') ||
     normalizedHeader.includes('suivante')
   ) {
@@ -80,7 +95,7 @@ function resolveFieldKey(
   if (
     normalizedHeader.includes('telephone') ||
     normalizedHeader.includes('whatsapp') ||
-    normalizedHeader.includes('tel') ||
+    normalizedHeader === 'tel' ||
     normalizedHeader.includes('gsm') ||
     normalizedHeader.includes('mobile')
   ) {
@@ -102,26 +117,29 @@ function resolveFieldKey(
   }
   if (
     normalizedHeader.includes('proprietaire') ||
+    normalizedHeader.includes('prestataire') ||
     normalizedHeader.includes('leasing') ||
-    normalizedHeader.includes('loueur') ||
-    normalizedHeader.includes('societe')
+    normalizedHeader.includes('loueur')
   ) {
     return 'proprietaire';
   }
   if (
     normalizedHeader.includes('affectation') ||
-    normalizedHeader.includes('service') ||
+    normalizedHeader.includes('agence') ||
     normalizedHeader.includes('departement') ||
-    normalizedHeader.includes('site')
+    normalizedHeader === 'site'
   ) {
     return 'affectation';
   }
   if (
     normalizedHeader.includes('conducteur') ||
     normalizedHeader.includes('chauffeur') ||
-    normalizedHeader.includes('nom')
+    normalizedHeader === 'nom'
   ) {
     return 'conducteur';
+  }
+  if (normalizedHeader === 'observations' || normalizedHeader === 'notes') {
+    return 'notes';
   }
   return null;
 }
@@ -178,9 +196,15 @@ function parseCustomFieldExcelValue(
   return { value: str };
 }
 
+function hasRawValue(raw: unknown): boolean {
+  if (raw === null || raw === undefined) return false;
+  if (raw instanceof Date) return !Number.isNaN(raw.getTime());
+  return String(raw).trim() !== '';
+}
+
 export function parseVehiclesExcelBuffer(
   buffer: Buffer,
-  customDefinitions: CustomFieldDefinitionDTO[] = []
+  formFieldsOrDefs: Array<CustomFieldDefinitionDTO | VehicleFormFieldDTO> = []
 ): ExcelParseResult {
   const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   const firstSheetName = workbook.SheetNames[0];
@@ -208,12 +232,20 @@ export function parseVehiclesExcelBuffer(
     };
   }
 
-  // Index official custom field definitions by normalized name & field_key
+  // Separate custom fields from system-mapped fields
   const customByNorm = new Map<string, CustomFieldDefinitionDTO>();
   const customByKey = new Map<string, CustomFieldDefinitionDTO>();
-  for (const def of customDefinitions) {
-    customByNorm.set(normalizeHeader(def.field_name), def);
-    customByKey.set(def.field_key, def);
+  const systemFieldByNorm = new Map<string, SystemVehicleFieldName>();
+
+  for (const def of formFieldsOrDefs) {
+    const sysField =
+      ('system_field' in def && def.system_field) || SYSTEM_FIELD_MAP[def.field_key] || null;
+    if (sysField) {
+      systemFieldByNorm.set(normalizeHeader(def.field_name), sysField);
+    } else {
+      customByNorm.set(normalizeHeader(def.field_name), def);
+      customByKey.set(def.field_key, def);
+    }
   }
 
   const detectedCustomMap = new Map<string, string>();
@@ -232,16 +264,19 @@ export function parseVehiclesExcelBuffer(
       const normCol = normalizeHeader(colName);
       if (!normCol) continue;
 
-      // Match custom field definitions first unless it's an exact standard export/import header
+      // 1. Exact configured system field label (supports renamed system fields!)
+      const configuredSysField = systemFieldByNorm.get(normCol);
+      if (configuredSysField && mapped[configuredSysField] === undefined) {
+        mapped[configuredSysField] = colVal;
+        continue;
+      }
+
+      // 2. Match custom field definitions (non-system) unless standard header takes precedence
       const strippedCol = normCol.replace(/ champ personnalise$/, '').trim();
       const matchedDef =
-        !EXACT_STANDARD_HEADERS.has(normCol)
-          ? customByNorm.get(normCol) ??
-            customByNorm.get(strippedCol) ??
-            customByKey.get(normalizeCustomFieldKey(colName))
-          : customByNorm.get(normCol) && normCol !== 'affectation' && normCol !== 'statut'
-            ? customByNorm.get(normCol)
-            : undefined;
+        customByNorm.get(normCol) ??
+        customByNorm.get(strippedCol) ??
+        customByKey.get(normalizeCustomFieldKey(colName));
 
       if (matchedDef && !EXACT_STANDARD_HEADERS.has(normCol)) {
         detectedCustomMap.set(matchedDef.field_key, matchedDef.field_name);
@@ -254,6 +289,7 @@ export function parseVehiclesExcelBuffer(
         continue;
       }
 
+      // 3. Standard system headers fallback
       const key = resolveFieldKey(normCol);
       if (key && mapped[key] === undefined) {
         mapped[key] = colVal;
@@ -274,29 +310,32 @@ export function parseVehiclesExcelBuffer(
     const affectation = String(mapped.affectation ?? '').trim();
     const conducteur = String(mapped.conducteur ?? '').trim();
     const telephone = String(mapped.telephone ?? '').trim();
-    const derniereVisite = parseFlexibleDate(mapped.derniere_visite);
-    const prochaineVisite = parseFlexibleDate(mapped.prochaine_visite);
+    const notes = String(mapped.notes ?? '').trim();
 
-    if (!matricule && !marqueModele && !conducteur) {
-      return; // ignore trailing blank lines
+    const derniereProvided = hasRawValue(mapped.derniere_visite);
+    const prochaineProvided = hasRawValue(mapped.prochaine_visite);
+    const derniereVisite = derniereProvided ? parseFlexibleDate(mapped.derniere_visite) : '';
+    const prochaineVisite = prochaineProvided ? parseFlexibleDate(mapped.prochaine_visite) : '';
+
+    const hasAnyCustomValue = Object.values(customFields).some((v) => v !== '');
+    if (!matricule && !marqueModele && !conducteur && !hasAnyCustomValue) {
+      return; // ignore blank lines
     }
 
-    const missing: string[] = [];
-    if (!matricule) missing.push('Matricule');
-    if (!marqueModele) missing.push('Marque et modèle');
-    if (!conducteur) missing.push('Conducteur');
-    if (!telephone) missing.push('Téléphone WhatsApp');
-    if (!derniereVisite) missing.push('Date de dernière visite valide');
-    if (!prochaineVisite) missing.push('Date de prochaine visite valide');
+    if (!matricule) {
+      rowFieldErrors.unshift('Immatriculation / Matricule manquant');
+    }
+    if (derniereProvided && !derniereVisite) {
+      rowFieldErrors.push('Date de dernière visite invalide');
+    }
+    if (prochaineProvided && !prochaineVisite) {
+      rowFieldErrors.push('Date de prochaine visite invalide');
+    }
 
-    if (missing.length > 0 || rowFieldErrors.length > 0) {
-      const reasons = [
-        ...(missing.length > 0 ? [`champs invalides ou manquants (${missing.join(', ')})`] : []),
-        ...rowFieldErrors,
-      ];
+    if (rowFieldErrors.length > 0) {
       errors.push({
         rowNumber: excelRowNum,
-        message: `Ligne ${excelRowNum} (${matricule || 'sans matricule'}) : ${reasons.join(' ; ')}.`,
+        message: `Ligne ${excelRowNum} (${matricule || 'sans matricule'}) : ${rowFieldErrors.join(' ; ')}.`,
       });
       return;
     }
@@ -308,8 +347,9 @@ export function parseVehiclesExcelBuffer(
       affectation,
       conducteur,
       telephone,
-      derniere_visite: derniereVisite!,
-      prochaine_visite: prochaineVisite!,
+      derniere_visite: derniereVisite || '',
+      prochaine_visite: prochaineVisite || '',
+      notes,
       customFields,
     });
   });
@@ -346,131 +386,198 @@ function formatCustomFieldForExcel(
   return trimmed;
 }
 
-interface ExportCustomColumn {
-  field_key: string;
-  header: string;
-  field_type: CustomFieldType;
+function getSystemFieldExcelValue(
+  v: VehicleRow,
+  sysField: SystemVehicleFieldName
+): string {
+  switch (sysField) {
+    case 'matricule':
+      return v.matricule || '';
+    case 'marque_modele':
+      return v.marque_modele || '';
+    case 'proprietaire':
+      return v.proprietaire || '';
+    case 'affectation':
+      return v.affectation || '';
+    case 'conducteur':
+      return v.conducteur || '';
+    case 'telephone':
+      return v.telephone || '';
+    case 'derniere_visite':
+      return v.derniere_visite ? formatDateFR(v.derniere_visite) : '';
+    case 'prochaine_visite':
+      return v.prochaine_visite ? formatDateFR(v.prochaine_visite) : '';
+    case 'notes':
+      return v.notes || '';
+  }
 }
 
-function buildOfficialExportColumns(
-  baseHeaders: string[],
-  customDefinitions: CustomFieldDefinitionDTO[],
-  vehicles: Array<{ custom_fields?: VehicleCustomFieldDTO[] }> = []
-): ExportCustomColumn[] {
-  const usedHeaders = new Set(baseHeaders.map((h) => h.toLowerCase()));
-  const seenKeys = new Set<string>();
-  const columns: ExportCustomColumn[] = [];
-
-  const allocateHeader = (preferredName: string): string => {
-    const clean = preferredName.trim() || 'Champ personnalisé';
-    if (!usedHeaders.has(clean.toLowerCase())) {
-      usedHeaders.add(clean.toLowerCase());
-      return clean;
-    }
-    const disambiguated = `${clean} (champ personnalisé)`;
-    usedHeaders.add(disambiguated.toLowerCase());
-    return disambiguated;
-  };
-
-  for (const def of customDefinitions) {
-    if (seenKeys.has(def.field_key)) continue;
-    seenKeys.add(def.field_key);
-    columns.push({
-      field_key: def.field_key,
-      header: allocateHeader(def.field_name),
-      field_type: def.field_type,
-    });
+function resolveSchemaFields(
+  formFields: Array<CustomFieldDefinitionDTO | VehicleFormFieldDTO>
+): VehicleFormFieldDTO[] {
+  if (formFields.length > 0) {
+    return formFields.map((f, idx) => ({
+      ...f,
+      is_system: 'is_system' in f ? f.is_system : Boolean(SYSTEM_FIELD_MAP[f.field_key]),
+      system_field:
+        'system_field' in f
+          ? f.system_field
+          : SYSTEM_FIELD_MAP[f.field_key] ?? null,
+      is_required:
+        'is_required' in f
+          ? Boolean(f.is_required)
+          : SYSTEM_FIELD_MAP[f.field_key] === 'matricule',
+      sort_order: f.sort_order ?? idx,
+    }));
   }
 
-  // Also include any per-vehicle custom field keys not in global definitions so no data is ever lost
-  for (const v of vehicles) {
-    for (const cf of v.custom_fields ?? []) {
-      if (seenKeys.has(cf.field_key)) continue;
-      seenKeys.add(cf.field_key);
-      columns.push({
-        field_key: cf.field_key,
-        header: allocateHeader(cf.field_name),
-        field_type: cf.field_type,
-      });
-    }
-  }
-
-  return columns;
+  return DEFAULT_VEHICLE_FORM_SCHEMA.map((d, idx) => ({
+    id: idx + 1,
+    field_key: d.field_key,
+    field_name: d.field_name,
+    field_type: d.field_type,
+    options: d.options,
+    sort_order: idx,
+    is_system: Boolean(SYSTEM_FIELD_MAP[d.field_key]),
+    system_field: SYSTEM_FIELD_MAP[d.field_key] ?? null,
+    is_required: SYSTEM_FIELD_MAP[d.field_key] === 'matricule',
+  }));
 }
 
 export function buildVehiclesExcelBuffer(
   vehicles: Array<
     VehicleRow & { statusLabel?: string; custom_fields?: VehicleCustomFieldDTO[] }
   >,
-  customDefinitions: CustomFieldDefinitionDTO[] = []
+  formFields: Array<CustomFieldDefinitionDTO | VehicleFormFieldDTO> = []
 ): Buffer {
-  const baseHeaders = [
-    'Matricule du véhicule',
-    'Marque et modèle',
-    'Propriétaire / Leasing',
-    'Affectation',
-    'Nom du conducteur',
-    'Numéro de téléphone WhatsApp du conducteur',
-    'Date de la dernière visite technique',
-    'Date de la prochaine visite technique',
-    'Statut',
-  ];
+  const orderedFields = resolveSchemaFields(formFields);
+  const usedHeaders = new Set<string>();
+  const allocateHeader = (preferred: string): string => {
+    const clean = preferred.trim() || 'Champ';
+    if (!usedHeaders.has(clean.toLowerCase())) {
+      usedHeaders.add(clean.toLowerCase());
+      return clean;
+    }
+    const alt = `${clean} (supplémentaire)`;
+    usedHeaders.add(alt.toLowerCase());
+    return alt;
+  };
 
-  const customColumns = buildOfficialExportColumns(
-    baseHeaders,
-    customDefinitions,
-    vehicles
-  );
-  const allHeaders = [...baseHeaders, ...customColumns.map((c) => c.header)];
+  interface ExportCol {
+    header: string;
+    system_field: SystemVehicleFieldName | null;
+    field_key: string;
+    field_type: CustomFieldType;
+  }
+
+  const columns: ExportCol[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const f of orderedFields) {
+    if (seenKeys.has(f.field_key)) continue;
+    seenKeys.add(f.field_key);
+    columns.push({
+      header: allocateHeader(f.field_name),
+      system_field: f.system_field,
+      field_key: f.field_key,
+      field_type: f.field_type,
+    });
+  }
+
+  // Ensure any vehicle-specific extra custom field not in global schema is preserved
+  for (const v of vehicles) {
+    for (const cf of v.custom_fields ?? []) {
+      if (seenKeys.has(cf.field_key)) continue;
+      seenKeys.add(cf.field_key);
+      columns.push({
+        header: allocateHeader(cf.field_name),
+        system_field: null,
+        field_key: cf.field_key,
+        field_type: cf.field_type,
+      });
+    }
+  }
+
+  const statusHeader = allocateHeader('Statut');
+  const allHeaders = [...columns.map((c) => c.header), statusHeader];
 
   const rows = vehicles.map((v) => {
     const cfMap = new Map((v.custom_fields ?? []).map((cf) => [cf.field_key, cf]));
-    const row: Record<string, string | number> = {
-      'Matricule du véhicule': v.matricule,
-      'Marque et modèle': v.marque_modele,
-      'Propriétaire / Leasing': v.proprietaire || '',
-      Affectation: v.affectation || '',
-      'Nom du conducteur': v.conducteur,
-      'Numéro de téléphone WhatsApp du conducteur': v.telephone,
-      'Date de la dernière visite technique': formatDateFR(v.derniere_visite),
-      'Date de la prochaine visite technique': formatDateFR(v.prochaine_visite),
-      Statut: v.statusLabel ?? '',
-    };
-
-    for (const col of customColumns) {
-      const cf = cfMap.get(col.field_key);
-      row[col.header] = formatCustomFieldForExcel(cf?.field_value, cf?.field_type ?? col.field_type);
+    const row: Record<string, string | number> = {};
+    for (const col of columns) {
+      if (col.system_field) {
+        row[col.header] = getSystemFieldExcelValue(v, col.system_field);
+      } else {
+        const cf = cfMap.get(col.field_key);
+        row[col.header] = formatCustomFieldForExcel(
+          cf?.field_value,
+          cf?.field_type ?? col.field_type
+        );
+      }
     }
-
+    row[statusHeader] = v.statusLabel ?? '';
     return row;
   });
 
   const worksheet = XLSX.utils.json_to_sheet(rows, { header: allHeaders });
-  worksheet['!cols'] = [
-    { wch: 22 },
-    { wch: 26 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 24 },
-    { wch: 28 },
-    { wch: 24 },
-    { wch: 24 },
-    { wch: 26 },
-    ...customColumns.map((col) => ({
-      wch: Math.min(36, Math.max(18, col.header.length + 4)),
-    })),
-  ];
+  worksheet['!cols'] = allHeaders.map((h) => ({
+    wch: Math.min(36, Math.max(16, h.length + 4)),
+  }));
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Véhicules');
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }
 
-function getSampleCustomFieldValue(
-  def: CustomFieldDefinitionDTO,
+function getSampleValueForField(
+  field: VehicleFormFieldDTO,
   rowIndex: number
 ): string {
-  switch (def.field_type) {
+  if (field.system_field) {
+    switch (field.system_field) {
+      case 'matricule':
+        return rowIndex === 0 ? '12345-A-26' : '67890-B-1';
+      case 'marque_modele':
+        return rowIndex === 0 ? 'Dacia Dokker Van' : 'Renault Kangoo Express';
+      case 'proprietaire':
+        return rowIndex === 0 ? 'WAFA LLD' : 'CHAABI LLD';
+      case 'affectation':
+        return rowIndex === 0 ? 'Agence Casablanca' : 'Direction Technique Rabat';
+      case 'conducteur':
+        return rowIndex === 0 ? 'Karim Bennani' : 'Youssef El Amrani';
+      case 'telephone':
+        return rowIndex === 0 ? '0612345678' : '+212622334455';
+      case 'derniere_visite':
+        return rowIndex === 0 ? '15/06/2026' : '20/06/2026';
+      case 'prochaine_visite':
+        return rowIndex === 0 ? '15/12/2026' : '20/12/2026';
+      case 'notes':
+        return rowIndex === 0 ? 'RAS' : '';
+    }
+  }
+
+  switch (field.field_key) {
+    case 'sql':
+      return rowIndex === 0 ? 'SQL-1042' : 'SQL-1043';
+    case 'type_vehicule':
+      return rowIndex === 0 ? 'Utilitaire' : 'Berline';
+    case 'annee_mec':
+      return rowIndex === 0 ? '2023' : '2024';
+    case 'ref_marche':
+      return rowIndex === 0 ? 'M-2023-04' : 'M-2024-11';
+    case 'dt_deb_loc':
+      return rowIndex === 0 ? '01/01/2024' : '15/03/2024';
+    case 'd_fin_loc':
+      return rowIndex === 0 ? '31/12/2027' : '14/03/2028';
+    case 'n_carte':
+      return rowIndex === 0 ? '601234567890' : '609876543210';
+    case 'pin':
+      return rowIndex === 0 ? '1234' : '5678';
+    case 'date_d_exp':
+      return rowIndex === 0 ? '31/12/2028' : '30/06/2029';
+  }
+
+  switch (field.field_type) {
     case 'date':
       return rowIndex === 0 ? '15/06/2026' : '20/09/2026';
     case 'number':
@@ -480,76 +587,36 @@ function getSampleCustomFieldValue(
     case 'boolean':
       return rowIndex === 0 ? 'Oui' : 'Non';
     case 'select':
-      return def.options[rowIndex % Math.max(1, def.options.length)] || 'Option 1';
+      return field.options[rowIndex % Math.max(1, field.options.length)] || 'Option 1';
     default:
       return rowIndex === 0 ? 'Exemple 1' : 'Exemple 2';
   }
 }
 
 export function buildTemplateExcelBuffer(
-  customDefinitions: CustomFieldDefinitionDTO[] = []
+  formFields: Array<CustomFieldDefinitionDTO | VehicleFormFieldDTO> = []
 ): Buffer {
-  const baseHeaders = [
-    'Matricule du véhicule',
-    'Marque et modèle',
-    'Propriétaire / Leasing',
-    'Affectation',
-    'Nom du conducteur',
-    'Numéro de téléphone WhatsApp du conducteur',
-    'Date de la dernière visite technique',
-    'Date de la prochaine visite technique',
-  ];
+  const orderedFields = resolveSchemaFields(formFields);
+  const usedHeaders = new Set<string>();
+  const headers: string[] = [];
+  const sampleRows: Array<Record<string, string>> = [{}, {}];
 
-  const customColumns = buildOfficialExportColumns(baseHeaders, customDefinitions);
-  const defByKey = new Map(customDefinitions.map((d) => [d.field_key, d]));
-  const allHeaders = [...baseHeaders, ...customColumns.map((c) => c.header)];
-
-  const rawSamples: Array<Record<string, string>> = [
-    {
-      'Matricule du véhicule': '12345-A-26',
-      'Marque et modèle': 'Dacia Dokker Van',
-      'Propriétaire / Leasing': 'WAFA LLD',
-      Affectation: 'Agence Casablanca',
-      'Nom du conducteur': 'Karim Bennani',
-      'Numéro de téléphone WhatsApp du conducteur': '0612345678',
-      'Date de la dernière visite technique': '15/06/2026',
-      'Date de la prochaine visite technique': '15/12/2026',
-    },
-    {
-      'Matricule du véhicule': '67890-B-1',
-      'Marque et modèle': 'Renault Kangoo Express',
-      'Propriétaire / Leasing': 'CHAABI LLD',
-      Affectation: 'Direction Technique Rabat',
-      'Nom du conducteur': 'Youssef El Amrani',
-      'Numéro de téléphone WhatsApp du conducteur': '+212622334455',
-      'Date de la dernière visite technique': '20/06/2026',
-      'Date de la prochaine visite technique': '20/12/2026',
-    },
-  ];
-
-  const sampleRows = rawSamples.map((baseRow, idx) => {
-    const row: Record<string, string> = { ...baseRow };
-    for (const col of customColumns) {
-      const def = defByKey.get(col.field_key);
-      row[col.header] = def ? getSampleCustomFieldValue(def, idx) : '';
+  for (const field of orderedFields) {
+    const clean = field.field_name.trim() || 'Champ';
+    let header = clean;
+    if (usedHeaders.has(clean.toLowerCase())) {
+      header = `${clean} (2)`;
     }
-    return row;
-  });
+    usedHeaders.add(header.toLowerCase());
+    headers.push(header);
+    sampleRows[0][header] = getSampleValueForField(field, 0);
+    sampleRows[1][header] = getSampleValueForField(field, 1);
+  }
 
-  const worksheet = XLSX.utils.json_to_sheet(sampleRows, { header: allHeaders });
-  worksheet['!cols'] = [
-    { wch: 24 },
-    { wch: 26 },
-    { wch: 22 },
-    { wch: 24 },
-    { wch: 24 },
-    { wch: 36 },
-    { wch: 34 },
-    { wch: 34 },
-    ...customColumns.map((col) => ({
-      wch: Math.min(36, Math.max(18, col.header.length + 4)),
-    })),
-  ];
+  const worksheet = XLSX.utils.json_to_sheet(sampleRows, { header: headers });
+  worksheet['!cols'] = headers.map((h) => ({
+    wch: Math.min(36, Math.max(16, h.length + 4)),
+  }));
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Modèle Import');

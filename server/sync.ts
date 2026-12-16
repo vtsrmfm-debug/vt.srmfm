@@ -378,6 +378,8 @@ export function applyRemoteSync(payload: {
 
   const nowIso = getCasablancaNow().iso;
 
+  let hasRemoteSystemFields = false;
+
   const tx = db.transaction(() => {
     // 1. Custom field definitions
     for (const cf of Array.isArray(payload.customFields) ? payload.customFields : []) {
@@ -402,6 +404,10 @@ export function applyRemoteSync(payload: {
           changedCustomFields = true;
         }
         continue;
+      }
+
+      if (fieldKey.startsWith('__sys_')) {
+        hasRemoteSystemFields = true;
       }
 
       const remoteUpdatedAt = String(cf.localUpdatedAt || '');
@@ -435,7 +441,7 @@ export function applyRemoteSync(payload: {
       } else if (isRemoteNewer(remoteUpdatedAt, existingDef.updated_at)) {
         db.prepare(
           `UPDATE custom_field_definitions
-           SET field_name = ?, field_type = ?, options_json = ?, sort_order = ?, updated_at = ?
+           SET field_name = ?, field_type = ?, options_json = ?, sort_order = ?, is_active = 1, updated_at = ?
            WHERE id = ?`
         ).run(
           fieldName,
@@ -447,6 +453,10 @@ export function applyRemoteSync(payload: {
         );
         changedCustomFields = true;
       }
+    }
+
+    if (hasRemoteSystemFields) {
+      setSyncMeta('default_form_schema_v1_seeded', '1');
     }
 
     // 2. Vehicles

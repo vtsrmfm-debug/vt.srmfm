@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { CalendarCheck2, MessageCircle, Pencil, X } from 'lucide-react';
-import type { FleetNotification, HistoryLog, Vehicle } from '../types';
+import type {
+  FleetNotification,
+  HistoryLog,
+  Vehicle,
+  VehicleFormField,
+} from '../types';
 import {
   formatCustomFieldValue,
   formatDateFR,
@@ -13,13 +18,61 @@ import {
 
 interface VehicleDetailDrawerProps {
   vehicleId: number | null;
+  formFields?: VehicleFormField[];
   onClose: () => void;
   onEdit: (vehicle: Vehicle) => void;
   onOpenInspectionUpdate: (vehicle: Vehicle) => void;
 }
 
+function getVehicleFieldDisplay(
+  vehicle: Vehicle,
+  field: VehicleFormField
+): { text: string; isEmpty: boolean; isMono: boolean } {
+  const raw =
+    field.is_system && field.system_field
+      ? String(vehicle[field.system_field] ?? '').trim()
+      : String(
+          vehicle.custom_fields?.find(
+            (cf) => cf.definition_id === field.id || cf.field_key === field.field_key
+          )?.field_value ?? ''
+        ).trim();
+
+  if (!raw) {
+    return { text: '—', isEmpty: true, isMono: false };
+  }
+  const isMono =
+    field.field_type === 'date' ||
+    field.field_type === 'number' ||
+    field.field_type === 'phone' ||
+    field.system_field === 'matricule';
+
+  if (field.field_type === 'date') {
+    return { text: formatDateFR(raw), isEmpty: false, isMono: true };
+  }
+  if (field.field_type === 'number') {
+    const num = Number(raw);
+    return {
+      text: Number.isFinite(num) ? num.toLocaleString('fr-FR') : raw,
+      isEmpty: false,
+      isMono: true,
+    };
+  }
+  if (field.field_type === 'boolean') {
+    const lower = raw.toLowerCase();
+    const boolText =
+      lower === 'true' || lower === 'oui' || lower === '1'
+        ? 'Oui'
+        : lower === 'false' || lower === 'non' || lower === '0'
+          ? 'Non'
+          : raw;
+    return { text: boolText, isEmpty: false, isMono: false };
+  }
+  return { text: raw, isEmpty: false, isMono };
+}
+
 export function VehicleDetailDrawer({
   vehicleId,
+  formFields,
   onClose,
   onEdit,
   onOpenInspectionUpdate,
@@ -55,8 +108,24 @@ export function VehicleDetailDrawer({
 
   if (!vehicleId) return null;
 
+  const configuredKeys = new Set(
+    (formFields || []).filter((f) => !f.is_system).map((f) => f.field_key)
+  );
+  const configuredIds = new Set(
+    (formFields || []).filter((f) => !f.is_system).map((f) => f.id)
+  );
+  const extraAdHocFields = (vehicle?.custom_fields || []).filter(
+    (cf) =>
+      !configuredKeys.has(cf.field_key) &&
+      !(cf.definition_id && configuredIds.has(cf.definition_id))
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[2px]" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+    >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div className="animate-drawer-in relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 flex flex-col shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 shrink-0">
@@ -65,7 +134,9 @@ export function VehicleDetailDrawer({
               {vehicle ? `Fiche véhicule · ${vehicle.matricule}` : 'Chargement...'}
             </h2>
             {vehicle && (
-              <p className="text-xs text-slate-500 mt-0.5">{vehicle.marque_modele}</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {vehicle.marque_modele || vehicle.proprietaire || 'Détails complets'}
+              </p>
             )}
           </div>
           <button
@@ -97,54 +168,89 @@ export function VehicleDetailDrawer({
                     </span>
                   </div>
                   <span className="font-mono-tabular text-xs text-slate-500">
-                    {vehicle.daysRemaining >= 0
-                      ? `J-${vehicle.daysRemaining}`
-                      : `Retard de ${Math.abs(vehicle.daysRemaining)} j`}
+                    {vehicle.daysRemaining >= 999
+                      ? 'Date VT non définie'
+                      : vehicle.daysRemaining >= 0
+                        ? `J-${vehicle.daysRemaining}`
+                        : `Retard de ${Math.abs(vehicle.daysRemaining)} j`}
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <dt className="text-xs text-slate-500">Propriétaire / Leasing</dt>
-                    <dd className="font-medium text-slate-900 mt-0.5">
-                      {vehicle.proprietaire || '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Affectation</dt>
-                    <dd className="font-medium text-slate-900 mt-0.5">
-                      {vehicle.affectation || '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Conducteur</dt>
-                    <dd className="font-medium text-slate-900 mt-0.5">{vehicle.conducteur}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Téléphone WhatsApp</dt>
-                    <dd className="font-mono-tabular text-slate-900 mt-0.5">{vehicle.telephone}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Dernière visite technique</dt>
-                    <dd className="font-mono-tabular text-slate-900 mt-0.5">
-                      {formatDateFR(vehicle.derniere_visite)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-slate-500">Prochaine visite technique</dt>
-                    <dd className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
-                      {formatDateFR(vehicle.prochaine_visite)}
-                    </dd>
-                  </div>
-                  {vehicle.last_relance_date && (
-                    <div className="col-span-2">
-                      <dt className="text-xs text-slate-500">Dernière relance enregistrée</dt>
-                      <dd className="font-mono-tabular text-amber-700 mt-0.5">
-                        {formatDateFR(vehicle.last_relance_date)}
+                {formFields && formFields.length > 0 ? (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                    {formFields.map((field) => {
+                      const { text, isEmpty, isMono } = getVehicleFieldDisplay(vehicle, field);
+                      const isWide = field.system_field === 'notes';
+                      return (
+                        <div
+                          key={field.id}
+                          className={`p-2.5 bg-slate-50/70 border border-slate-200/70 rounded-lg ${
+                            isWide ? 'sm:col-span-2' : ''
+                          }`}
+                        >
+                          <dt className="text-[11px] font-medium text-slate-500 truncate">
+                            {field.field_name}
+                          </dt>
+                          <dd
+                            className={`mt-0.5 text-sm ${
+                              isEmpty ? 'text-slate-400 italic' : 'font-medium text-slate-900'
+                            } ${isMono && !isEmpty ? 'font-mono-tabular' : ''}`}
+                          >
+                            {text}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                ) : (
+                  <dl className="grid grid-cols-2 gap-4 text-sm">
+                    <div>
+                      <dt className="text-xs text-slate-500">Prestataire / Leasing</dt>
+                      <dd className="font-medium text-slate-900 mt-0.5">
+                        {vehicle.proprietaire || '—'}
                       </dd>
                     </div>
-                  )}
-                </dl>
+                    <div>
+                      <dt className="text-xs text-slate-500">Site / Affectation</dt>
+                      <dd className="font-medium text-slate-900 mt-0.5">
+                        {vehicle.affectation || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-slate-500">Conducteur</dt>
+                      <dd className="font-medium text-slate-900 mt-0.5">
+                        {vehicle.conducteur || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-slate-500">Téléphone WhatsApp</dt>
+                      <dd className="font-mono-tabular text-slate-900 mt-0.5">
+                        {vehicle.telephone || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-slate-500">Dernière visite technique</dt>
+                      <dd className="font-mono-tabular text-slate-900 mt-0.5">
+                        {formatDateFR(vehicle.derniere_visite)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-slate-500">Prochaine visite technique</dt>
+                      <dd className="font-mono-tabular font-semibold text-slate-900 mt-0.5">
+                        {formatDateFR(vehicle.prochaine_visite)}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+
+                {vehicle.last_relance_date && (
+                  <div className="text-xs text-slate-600 pt-1">
+                    Dernière relance enregistrée :{' '}
+                    <span className="font-mono-tabular font-semibold text-amber-700">
+                      {formatDateFR(vehicle.last_relance_date)}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                   <button
@@ -175,28 +281,23 @@ export function VehicleDetailDrawer({
                 </div>
               </div>
 
-              {/* Dedicated Custom Fields Section */}
-              <div className="border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Informations supplémentaires ({vehicle.custom_fields?.length ?? 0})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => onEdit(vehicle)}
-                    className="text-xs font-medium text-blue-700 hover:underline"
-                  >
-                    Compléter / Modifier
-                  </button>
-                </div>
-
-                {!vehicle.custom_fields || vehicle.custom_fields.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Aucune information supplémentaire renseignée pour ce véhicule. Cliquez sur « Modifier la fiche » pour remplir ou ajouter des champs personnalisés.
-                  </p>
-                ) : (
+              {/* Vehicle-specific extra fields (outside global schema) */}
+              {extraAdHocFields.length > 0 && (
+                <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Champs additionnels spécifiques ({extraAdHocFields.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => onEdit(vehicle)}
+                      className="text-xs font-medium text-blue-700 hover:underline"
+                    >
+                      Compléter / Modifier
+                    </button>
+                  </div>
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
-                    {vehicle.custom_fields.map((cf, index) => {
+                    {extraAdHocFields.map((cf, index) => {
                       const formatted = formatCustomFieldValue(cf);
                       const isEmpty = !String(cf.field_value ?? '').trim();
                       const isMono =
@@ -218,11 +319,7 @@ export function VehicleDetailDrawer({
                           </dt>
                           <dd
                             className={`mt-1 text-sm ${
-                              isEmpty
-                                ? 'text-slate-400 italic'
-                                : cf.field_type === 'boolean' && formatted === 'Oui'
-                                  ? 'font-semibold text-emerald-700'
-                                  : 'font-medium text-slate-900'
+                              isEmpty ? 'text-slate-400 italic' : 'font-medium text-slate-900'
                             } ${isMono && !isEmpty ? 'font-mono-tabular' : ''}`}
                           >
                             {formatted}
@@ -231,8 +328,8 @@ export function VehicleDetailDrawer({
                       );
                     })}
                   </dl>
-                )}
-              </div>
+                </div>
+              )}
 
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 mb-3">

@@ -549,10 +549,9 @@ export function registerRepairRoutes(app: Express): void {
     const rawKm = Number(body.kilometrage);
     const notes = String(body.notes ?? '').trim();
 
-    if (!matricule || !marqueModele || !conducteur || !telephone || !natureIntervention) {
+    if (!matricule || !natureIntervention) {
       res.status(400).json({
-        error:
-          'Veuillez renseigner le matricule, le véhicule, le conducteur, le téléphone et l’entretien demandé.',
+        error: "Veuillez renseigner le matricule et l'entretien demandé.",
       });
       return;
     }
@@ -702,7 +701,7 @@ export function registerRepairRoutes(app: Express): void {
     const prestataire = String(body.prestataire ?? existing.prestataire ?? '').trim();
     const notes = String(body.notes ?? existing.notes ?? '').trim();
 
-    if (!matricule || !marqueModele || !conducteur || !telephone || !natureIntervention) {
+    if (!matricule || !natureIntervention) {
       res.status(400).json({ error: 'Informations de la demande incomplètes.' });
       return;
     }

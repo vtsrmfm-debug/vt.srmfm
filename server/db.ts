@@ -985,6 +985,64 @@ export function generateNextRequestNumber(yearStr: string): string {
 
 export type CustomFieldType = 'text' | 'number' | 'date' | 'phone' | 'select' | 'boolean';
 
+export type SystemVehicleFieldName =
+  | 'matricule'
+  | 'marque_modele'
+  | 'proprietaire'
+  | 'affectation'
+  | 'conducteur'
+  | 'telephone'
+  | 'derniere_visite'
+  | 'prochaine_visite'
+  | 'notes';
+
+export const SYSTEM_FIELD_PREFIX = '__sys_';
+
+export const SYSTEM_FIELD_MAP: Record<string, SystemVehicleFieldName> = {
+  __sys_matricule: 'matricule',
+  __sys_marque_modele: 'marque_modele',
+  __sys_proprietaire: 'proprietaire',
+  __sys_affectation: 'affectation',
+  __sys_conducteur: 'conducteur',
+  __sys_telephone: 'telephone',
+  __sys_derniere_visite: 'derniere_visite',
+  __sys_prochaine_visite: 'prochaine_visite',
+  __sys_notes: 'notes',
+};
+
+export interface DefaultVehicleFormSchemaItem {
+  field_key: string;
+  field_name: string;
+  field_type: CustomFieldType;
+  options: string[];
+}
+
+export const DEFAULT_VEHICLE_FORM_SCHEMA: DefaultVehicleFormSchemaItem[] = [
+  { field_key: '__sys_matricule', field_name: 'Immatriculation', field_type: 'text', options: [] },
+  { field_key: 'sql', field_name: 'SQL', field_type: 'text', options: [] },
+  { field_key: '__sys_marque_modele', field_name: 'Marque / Modèle', field_type: 'text', options: [] },
+  { field_key: 'type_vehicule', field_name: 'Type véhicule', field_type: 'text', options: [] },
+  { field_key: '__sys_affectation', field_name: "Site / Agence d'affectation", field_type: 'text', options: [] },
+  { field_key: '__sys_derniere_visite', field_name: 'Date de la Dérnière VT', field_type: 'date', options: [] },
+  { field_key: '__sys_prochaine_visite', field_name: 'Date de la Prochaine VT', field_type: 'date', options: [] },
+  { field_key: 'annee_mec', field_name: 'Année MEC', field_type: 'text', options: [] },
+  { field_key: 'ref_marche', field_name: 'Réf. Marché', field_type: 'text', options: [] },
+  {
+    field_key: '__sys_proprietaire',
+    field_name: 'Prestataire',
+    field_type: 'select',
+    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+  },
+  { field_key: 'dt_deb_loc', field_name: 'Dt_Déb_Loc', field_type: 'date', options: [] },
+  { field_key: 'd_fin_loc', field_name: 'D_Fin_Loc', field_type: 'date', options: [] },
+  { field_key: 'n_carte', field_name: 'N° Carte', field_type: 'text', options: [] },
+  { field_key: 'pin', field_name: 'PIN', field_type: 'text', options: [] },
+  { field_key: 'date_d_exp', field_name: "Date d'exp", field_type: 'date', options: [] },
+  { field_key: '__sys_conducteur', field_name: 'Conducteur', field_type: 'text', options: [] },
+  { field_key: '__sys_telephone', field_name: 'Téléphone WhatsApp', field_type: 'phone', options: [] },
+  { field_key: '__sys_notes', field_name: 'Observations', field_type: 'text', options: [] },
+];
+
 export const ALLOWED_CUSTOM_FIELD_TYPES = new Set<CustomFieldType>([
   'text',
   'number',
@@ -1014,6 +1072,20 @@ export interface CustomFieldDefinitionDTO {
   options: string[];
   sort_order: number;
   usage_count?: number;
+}
+
+export interface VehicleFormFieldDTO extends CustomFieldDefinitionDTO {
+  is_system: boolean;
+  system_field: SystemVehicleFieldName | null;
+  is_required: boolean;
+}
+
+export interface HiddenSystemFieldDTO {
+  field_key: string;
+  field_name: string;
+  field_type: CustomFieldType;
+  options: string[];
+  system_field: SystemVehicleFieldName;
 }
 
 export interface VehicleCustomFieldRow {
@@ -1083,7 +1155,117 @@ function rowToDefinitionDTO(
   };
 }
 
+function rowToFormFieldDTO(
+  row: CustomFieldDefinitionRow,
+  usageCount = 0
+): VehicleFormFieldDTO {
+  const sysField = SYSTEM_FIELD_MAP[row.field_key] ?? null;
+  return {
+    ...rowToDefinitionDTO(row, usageCount),
+    is_system: sysField !== null,
+    system_field: sysField,
+    is_required: sysField === 'matricule',
+  };
+}
+
+export function ensureDefaultVehicleFormSchema(): void {
+  if (getSyncMeta('default_form_schema_v1_seeded') === '1') {
+    return;
+  }
+  const now = getCasablancaNow().iso;
+  const existingCustomRows = db
+    .prepare('SELECT id, field_key FROM custom_field_definitions ORDER BY sort_order ASC, id ASC')
+    .all() as Array<{ id: number; field_key: string }>;
+
+  const defaultKeySet = new Set(DEFAULT_VEHICLE_FORM_SCHEMA.map((d) => d.field_key));
+  const extraExisting = existingCustomRows.filter((r) => !defaultKeySet.has(r.field_key));
+
+  const upsertDefault = db.prepare(`
+    INSERT INTO custom_field_definitions (
+      field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(field_key) DO UPDATE SET
+      sort_order = excluded.sort_order,
+      is_active = 1,
+      updated_at = excluded.updated_at
+  `);
+  const updateExtraOrder = db.prepare(
+    'UPDATE custom_field_definitions SET sort_order = ?, updated_at = ? WHERE id = ?'
+  );
+
+  const tx = db.transaction(() => {
+    DEFAULT_VEHICLE_FORM_SCHEMA.forEach((item, idx) => {
+      upsertDefault.run(
+        item.field_key,
+        item.field_name,
+        item.field_type,
+        JSON.stringify(item.options),
+        idx,
+        now,
+        now
+      );
+      clearSyncDeletion('customField', item.field_key);
+    });
+
+    extraExisting.forEach((extra, idx) => {
+      updateExtraOrder.run(DEFAULT_VEHICLE_FORM_SCHEMA.length + idx, now, extra.id);
+    });
+
+    setSyncMeta('default_form_schema_v1_seeded', '1');
+  });
+
+  tx();
+}
+
+ensureDefaultVehicleFormSchema();
+
 export function getAllCustomFieldDefinitions(): CustomFieldDefinitionDTO[] {
+  const rows = db
+    .prepare(
+      `SELECT d.*,
+              (SELECT COUNT(*) FROM vehicle_custom_fields v
+               WHERE (v.definition_id = d.id OR v.field_key = d.field_key)
+                 AND TRIM(v.field_value) != '') AS usage_count
+       FROM custom_field_definitions d
+       WHERE d.is_active = 1
+         AND d.field_key NOT LIKE '__sys_%'
+       ORDER BY d.sort_order ASC, d.id ASC`
+    )
+    .all() as Array<CustomFieldDefinitionRow & { usage_count: number }>;
+  return rows.map((r) => rowToDefinitionDTO(r, Number(r.usage_count || 0)));
+}
+
+function getSystemFieldUsageCounts(): Record<SystemVehicleFieldName, number> {
+  const row = db
+    .prepare(
+      `SELECT
+        SUM(CASE WHEN TRIM(COALESCE(matricule, '')) != '' THEN 1 ELSE 0 END) AS matricule,
+        SUM(CASE WHEN TRIM(COALESCE(marque_modele, '')) != '' THEN 1 ELSE 0 END) AS marque_modele,
+        SUM(CASE WHEN TRIM(COALESCE(proprietaire, '')) != '' THEN 1 ELSE 0 END) AS proprietaire,
+        SUM(CASE WHEN TRIM(COALESCE(affectation, '')) != '' THEN 1 ELSE 0 END) AS affectation,
+        SUM(CASE WHEN TRIM(COALESCE(conducteur, '')) != '' THEN 1 ELSE 0 END) AS conducteur,
+        SUM(CASE WHEN TRIM(COALESCE(telephone, '')) != '' THEN 1 ELSE 0 END) AS telephone,
+        SUM(CASE WHEN TRIM(COALESCE(derniere_visite, '')) != '' THEN 1 ELSE 0 END) AS derniere_visite,
+        SUM(CASE WHEN TRIM(COALESCE(prochaine_visite, '')) != '' THEN 1 ELSE 0 END) AS prochaine_visite,
+        SUM(CASE WHEN TRIM(COALESCE(notes, '')) != '' THEN 1 ELSE 0 END) AS notes
+       FROM vehicles`
+    )
+    .get() as Record<SystemVehicleFieldName, number | null> | undefined;
+
+  return {
+    matricule: Number(row?.matricule ?? 0),
+    marque_modele: Number(row?.marque_modele ?? 0),
+    proprietaire: Number(row?.proprietaire ?? 0),
+    affectation: Number(row?.affectation ?? 0),
+    conducteur: Number(row?.conducteur ?? 0),
+    telephone: Number(row?.telephone ?? 0),
+    derniere_visite: Number(row?.derniere_visite ?? 0),
+    prochaine_visite: Number(row?.prochaine_visite ?? 0),
+    notes: Number(row?.notes ?? 0),
+  };
+}
+
+export function getAllVehicleFormFields(): VehicleFormFieldDTO[] {
   const rows = db
     .prepare(
       `SELECT d.*,
@@ -1095,7 +1277,133 @@ export function getAllCustomFieldDefinitions(): CustomFieldDefinitionDTO[] {
        ORDER BY d.sort_order ASC, d.id ASC`
     )
     .all() as Array<CustomFieldDefinitionRow & { usage_count: number }>;
-  return rows.map((r) => rowToDefinitionDTO(r, Number(r.usage_count || 0)));
+
+  const sysUsage = getSystemFieldUsageCounts();
+  return rows.map((r) => {
+    const sysField = SYSTEM_FIELD_MAP[r.field_key] ?? null;
+    const count = sysField ? sysUsage[sysField] : Number(r.usage_count || 0);
+    return rowToFormFieldDTO(r, count);
+  });
+}
+
+export function getHiddenSystemFields(): HiddenSystemFieldDTO[] {
+  const activeKeys = new Set(
+    (
+      db
+        .prepare("SELECT field_key FROM custom_field_definitions WHERE is_active = 1 AND field_key LIKE '__sys_%'")
+        .all() as Array<{ field_key: string }>
+    ).map((r) => r.field_key)
+  );
+  return DEFAULT_VEHICLE_FORM_SCHEMA.filter(
+    (item) => item.field_key.startsWith(SYSTEM_FIELD_PREFIX) && !activeKeys.has(item.field_key)
+  ).map((item) => ({
+    field_key: item.field_key,
+    field_name: item.field_name,
+    field_type: item.field_type,
+    options: item.options,
+    system_field: SYSTEM_FIELD_MAP[item.field_key],
+  }));
+}
+
+export function restoreSystemVehicleField(fieldKey: string): {
+  field?: VehicleFormFieldDTO;
+  fields?: VehicleFormFieldDTO[];
+  error?: string;
+  status?: number;
+} {
+  const spec = DEFAULT_VEHICLE_FORM_SCHEMA.find(
+    (d) => d.field_key === fieldKey && d.field_key.startsWith(SYSTEM_FIELD_PREFIX)
+  );
+  if (!spec) {
+    return { error: 'Champ système introuvable.', status: 404 };
+  }
+
+  const existing = db
+    .prepare('SELECT id FROM custom_field_definitions WHERE field_key = ?')
+    .get(fieldKey) as { id: number } | undefined;
+  const now = getCasablancaNow().iso;
+
+  if (existing) {
+    db.prepare(
+      'UPDATE custom_field_definitions SET is_active = 1, updated_at = ? WHERE id = ?'
+    ).run(now, existing.id);
+    clearSyncDeletion('customField', fieldKey);
+    const all = getAllVehicleFormFields();
+    return { field: all.find((f) => f.id === existing.id), fields: all };
+  }
+
+  const maxOrderRow = db
+    .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM custom_field_definitions')
+    .get() as { max_order: number };
+  const nextOrder = Number(maxOrderRow?.max_order ?? -1) + 1;
+
+  const info = db
+    .prepare(
+      `INSERT INTO custom_field_definitions (
+        field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+    )
+    .run(
+      spec.field_key,
+      spec.field_name,
+      spec.field_type,
+      JSON.stringify(spec.options),
+      nextOrder,
+      now,
+      now
+    );
+  clearSyncDeletion('customField', spec.field_key);
+  const all = getAllVehicleFormFields();
+  return { field: all.find((f) => f.id === Number(info.lastInsertRowid)), fields: all };
+}
+
+export function resetDefaultVehicleFormSchema(): VehicleFormFieldDTO[] {
+  const now = getCasablancaNow().iso;
+  const defaultKeys = new Set(DEFAULT_VEHICLE_FORM_SCHEMA.map((d) => d.field_key));
+  const extraRows = db
+    .prepare('SELECT id, field_key FROM custom_field_definitions WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
+    .all() as Array<{ id: number; field_key: string }>;
+  const extras = extraRows.filter((r) => !defaultKeys.has(r.field_key));
+
+  const upsertStmt = db.prepare(`
+    INSERT INTO custom_field_definitions (
+      field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(field_key) DO UPDATE SET
+      field_name = excluded.field_name,
+      field_type = excluded.field_type,
+      options_json = excluded.options_json,
+      sort_order = excluded.sort_order,
+      is_active = 1,
+      updated_at = excluded.updated_at
+  `);
+  const updateExtra = db.prepare(
+    'UPDATE custom_field_definitions SET sort_order = ?, updated_at = ? WHERE id = ?'
+  );
+
+  const tx = db.transaction(() => {
+    DEFAULT_VEHICLE_FORM_SCHEMA.forEach((item, idx) => {
+      upsertStmt.run(
+        item.field_key,
+        item.field_name,
+        item.field_type,
+        JSON.stringify(item.options),
+        idx,
+        now,
+        now
+      );
+      clearSyncDeletion('customField', item.field_key);
+    });
+
+    extras.forEach((ex, idx) => {
+      updateExtra.run(DEFAULT_VEHICLE_FORM_SCHEMA.length + idx, now, ex.id);
+    });
+
+    setSyncMeta('default_form_schema_v1_seeded', '1');
+  });
+
+  tx();
+  return getAllVehicleFormFields();
 }
 
 export function sanitizeSingleDefinitionInput(raw: Record<string, unknown>): {
@@ -1112,7 +1420,7 @@ export function sanitizeSingleDefinitionInput(raw: Record<string, unknown>): {
       field_key: '',
       field_type: 'text',
       options: [],
-      error: 'Veuillez saisir le nom du champ personnalisé.',
+      error: 'Veuillez saisir le nom du champ.',
     };
   }
   const rawType = String(raw?.field_type ?? 'text').trim() as CustomFieldType;
@@ -1141,72 +1449,100 @@ export function createCustomFieldDefinition(input: {
   field_name: string;
   field_type: CustomFieldType;
   options: string[];
-}): { definition?: CustomFieldDefinitionDTO; error?: string; status?: number } {
+  insert_index?: number;
+}): { definition?: VehicleFormFieldDTO; error?: string; status?: number } {
   const parsed = sanitizeSingleDefinitionInput(input);
   if (parsed.error) return { error: parsed.error, status: 400 };
 
   const existing = db
     .prepare('SELECT id FROM custom_field_definitions WHERE field_key = ?')
     .get(parsed.field_key) as { id: number } | undefined;
-  if (existing) {
+  const conflictByName = db
+    .prepare('SELECT id FROM custom_field_definitions WHERE LOWER(TRIM(field_name)) = LOWER(?)')
+    .get(parsed.field_name) as { id: number } | undefined;
+  if (existing || conflictByName) {
     return {
-      error: `Un champ personnalisé « ${parsed.field_name} » existe déjà dans les paramètres.`,
+      error: `Un champ « ${parsed.field_name} » existe déjà dans le formulaire.`,
       status: 409,
     };
   }
 
-  const maxOrderRow = db
-    .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM custom_field_definitions')
-    .get() as { max_order: number };
-  const nextOrder = Number(maxOrderRow?.max_order ?? -1) + 1;
-  const now = getCasablancaNow().iso;
+  const currentFields = db
+    .prepare('SELECT id, sort_order FROM custom_field_definitions WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
+    .all() as Array<{ id: number; sort_order: number }>;
 
-  const info = db
-    .prepare(
-      `INSERT INTO custom_field_definitions (
-        field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
-    )
-    .run(
-      parsed.field_key,
+  const now = getCasablancaNow().iso;
+  const insertAt =
+    typeof input.insert_index === 'number' &&
+    Number.isInteger(input.insert_index) &&
+    input.insert_index >= 0 &&
+    input.insert_index <= currentFields.length
+      ? input.insert_index
+      : currentFields.length;
+
+  let createdId = 0;
+  const tx = db.transaction(() => {
+    const info = db
+      .prepare(
+        `INSERT INTO custom_field_definitions (
+          field_key, field_name, field_type, options_json, sort_order, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+      )
+      .run(
+        parsed.field_key,
+        parsed.field_name,
+        parsed.field_type,
+        JSON.stringify(parsed.options),
+        insertAt,
+        now,
+        now
+      );
+
+    createdId = Number(info.lastInsertRowid);
+
+    if (insertAt < currentFields.length) {
+      const orderedIds = currentFields.map((f) => f.id);
+      orderedIds.splice(insertAt, 0, createdId);
+      const updateOrder = db.prepare(
+        'UPDATE custom_field_definitions SET sort_order = ?, updated_at = ? WHERE id = ?'
+      );
+      orderedIds.forEach((fid, idx) => {
+        updateOrder.run(idx, now, fid);
+      });
+    }
+
+    // Link any existing orphan vehicle_custom_fields with same field_key
+    db.prepare(
+      `UPDATE vehicle_custom_fields
+       SET definition_id = COALESCE(definition_id, ?),
+           field_name = ?,
+           field_type = ?,
+           options_json = ?,
+           updated_at = ?
+       WHERE field_key = ?`
+    ).run(
+      createdId,
       parsed.field_name,
       parsed.field_type,
       JSON.stringify(parsed.options),
-      nextOrder,
       now,
-      now
+      parsed.field_key
     );
 
-  const createdId = Number(info.lastInsertRowid);
-  // Link any existing orphan vehicle_custom_fields with same field_key
-  db.prepare(
-    `UPDATE vehicle_custom_fields
-     SET definition_id = COALESCE(definition_id, ?),
-         field_name = ?,
-         field_type = ?,
-         options_json = ?,
-         updated_at = ?
-     WHERE field_key = ?`
-  ).run(
-    createdId,
-    parsed.field_name,
-    parsed.field_type,
-    JSON.stringify(parsed.options),
-    now,
-    parsed.field_key
-  );
+    clearSyncDeletion('customField', parsed.field_key);
+  });
 
-  clearSyncDeletion('customField', parsed.field_key);
+  tx();
   const created = db
     .prepare('SELECT * FROM custom_field_definitions WHERE id = ?')
     .get(createdId) as CustomFieldDefinitionRow;
-  return { definition: rowToDefinitionDTO(created, 0) };
+  return { definition: rowToFormFieldDTO(created, 0) };
 }
 
 export function updateCustomFieldDefinition(
   id: number,
   input: { field_name: string; field_type: CustomFieldType; options: string[] }
-): { definition?: CustomFieldDefinitionDTO; error?: string; status?: number } {
+): { definition?: VehicleFormFieldDTO; error?: string; status?: number } {
   const existing = db
     .prepare('SELECT * FROM custom_field_definitions WHERE id = ?')
     .get(id) as CustomFieldDefinitionRow | undefined;
@@ -1215,10 +1551,19 @@ export function updateCustomFieldDefinition(
   const parsed = sanitizeSingleDefinitionInput(input);
   if (parsed.error) return { error: parsed.error, status: 400 };
 
-  const conflict = db
-    .prepare('SELECT id FROM custom_field_definitions WHERE field_key = ? AND id != ?')
-    .get(parsed.field_key, id) as { id: number } | undefined;
-  if (conflict) {
+  const isSystem = existing.field_key.startsWith(SYSTEM_FIELD_PREFIX);
+  const nextFieldKey = isSystem ? existing.field_key : parsed.field_key;
+
+  const conflictKey = !isSystem
+    ? (db
+        .prepare('SELECT id FROM custom_field_definitions WHERE field_key = ? AND id != ?')
+        .get(nextFieldKey, id) as { id: number } | undefined)
+    : undefined;
+  const conflictName = db
+    .prepare('SELECT id FROM custom_field_definitions WHERE LOWER(TRIM(field_name)) = LOWER(?) AND id != ?')
+    .get(parsed.field_name, id) as { id: number } | undefined;
+
+  if (conflictKey || conflictName) {
     return {
       error: `Un autre champ utilise déjà le nom « ${parsed.field_name} ».`,
       status: 409,
@@ -1232,7 +1577,7 @@ export function updateCustomFieldDefinition(
        SET field_key = ?, field_name = ?, field_type = ?, options_json = ?, updated_at = ?
        WHERE id = ?`
     ).run(
-      parsed.field_key,
+      nextFieldKey,
       parsed.field_name,
       parsed.field_type,
       JSON.stringify(parsed.options),
@@ -1240,49 +1585,66 @@ export function updateCustomFieldDefinition(
       id
     );
 
-    // Keep linked vehicle values synchronized cleanly
-    db.prepare(
-      `UPDATE vehicle_custom_fields
-       SET definition_id = ?,
-           field_key = ?,
-           field_name = ?,
-           field_type = ?,
-           options_json = ?,
-           updated_at = ?
-       WHERE definition_id = ? OR field_key = ?`
-    ).run(
-      id,
-      parsed.field_key,
-      parsed.field_name,
-      parsed.field_type,
-      JSON.stringify(parsed.options),
-      now,
-      id,
-      existing.field_key
-    );
+    if (!isSystem) {
+      db.prepare(
+        `UPDATE vehicle_custom_fields
+         SET definition_id = ?,
+             field_key = ?,
+             field_name = ?,
+             field_type = ?,
+             options_json = ?,
+             updated_at = ?
+         WHERE definition_id = ? OR field_key = ?`
+      ).run(
+        id,
+        nextFieldKey,
+        parsed.field_name,
+        parsed.field_type,
+        JSON.stringify(parsed.options),
+        now,
+        id,
+        existing.field_key
+      );
+
+      if (nextFieldKey !== existing.field_key) {
+        recordSyncDeletion('customField', existing.field_key, now);
+        clearSyncDeletion('customField', nextFieldKey);
+      }
+    }
   });
 
   tx();
   const updated = db
     .prepare('SELECT * FROM custom_field_definitions WHERE id = ?')
     .get(id) as CustomFieldDefinitionRow;
-  return { definition: rowToDefinitionDTO(updated) };
+  return { definition: rowToFormFieldDTO(updated) };
 }
 
-export function reorderCustomFieldDefinitions(ids: number[]): CustomFieldDefinitionDTO[] {
+export function reorderCustomFieldDefinitions(ids: number[]): VehicleFormFieldDTO[] {
   const now = getCasablancaNow().iso;
   const stmt = db.prepare(
     'UPDATE custom_field_definitions SET sort_order = ?, updated_at = ? WHERE id = ?'
   );
   const tx = db.transaction(() => {
-    ids.forEach((defId, index) => {
-      if (Number.isInteger(defId) && defId > 0) {
-        stmt.run(index, now, defId);
+    let idx = 0;
+    const seen = new Set<number>();
+    for (const defId of ids) {
+      if (Number.isInteger(defId) && defId > 0 && !seen.has(defId)) {
+        seen.add(defId);
+        stmt.run(idx++, now, defId);
       }
-    });
+    }
+    const remaining = db
+      .prepare('SELECT id FROM custom_field_definitions WHERE is_active = 1 ORDER BY sort_order ASC, id ASC')
+      .all() as Array<{ id: number }>;
+    for (const r of remaining) {
+      if (!seen.has(r.id)) {
+        stmt.run(idx++, now, r.id);
+      }
+    }
   });
   tx();
-  return getAllCustomFieldDefinitions();
+  return getAllVehicleFormFields();
 }
 
 export function deleteCustomFieldDefinition(
@@ -1294,14 +1656,24 @@ export function deleteCustomFieldDefinition(
     .get(id) as CustomFieldDefinitionRow | undefined;
   if (!existing) return { deleted: false, error: 'Champ introuvable.', status: 404 };
 
+  if (existing.field_key === '__sys_matricule') {
+    return {
+      deleted: false,
+      error: `Le champ « ${existing.field_name} » est obligatoire pour identifier chaque véhicule et ne peut pas être supprimé.`,
+      status: 400,
+    };
+  }
+
+  const isSystem = existing.field_key.startsWith(SYSTEM_FIELD_PREFIX);
+  const now = getCasablancaNow().iso;
   const tx = db.transaction(() => {
-    if (deleteValues) {
+    if (!isSystem && deleteValues) {
       db.prepare(
         'DELETE FROM vehicle_custom_fields WHERE definition_id = ? OR field_key = ?'
       ).run(id, existing.field_key);
     }
     db.prepare('DELETE FROM custom_field_definitions WHERE id = ?').run(id);
-    recordSyncDeletion('customField', existing.field_key, getCasablancaNow().iso);
+    recordSyncDeletion('customField', existing.field_key, now);
   });
   tx();
   return { deleted: true };

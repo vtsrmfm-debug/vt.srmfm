@@ -33,6 +33,7 @@ import type {
   RepairRequest,
   RepairStats,
   Vehicle,
+  VehicleFormField,
 } from './types';
 import { playAlertChime, showDesktopNotification, unlockAudio } from './utils/audio';
 import { formatDateFR, getTriggerLabel } from './utils/format';
@@ -124,7 +125,9 @@ export default function App() {
   const [workflowModalRequest, setWorkflowModalRequest] = useState<RepairRequest | null>(null);
 
   // Modals & Drawers
+  const [formFields, setFormFields] = useState<VehicleFormField[]>([]);
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [vehicleModalMode, setVehicleModalMode] = useState<'entry' | 'configure'>('entry');
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<Vehicle | null>(null);
@@ -241,17 +244,32 @@ export default function App() {
     }
   }, [triggerSoundForUnplayed]);
 
+  const fetchFormFields = useCallback(async () => {
+    try {
+      const res = await fetch('/api/vehicle-form-fields');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.fields)) {
+        setFormFields(data.fields);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     fetchDashboard();
     fetchRepairs();
-  }, [fetchDashboard, fetchRepairs]);
+    fetchFormFields();
+  }, [fetchDashboard, fetchRepairs, fetchFormFields]);
 
   useEffect(() => {
     return onRemoteDataApplied(() => {
       void fetchDashboard();
       void fetchRepairs();
+      void fetchFormFields();
     });
-  }, [onRemoteDataApplied, fetchDashboard, fetchRepairs]);
+  }, [onRemoteDataApplied, fetchDashboard, fetchRepairs, fetchFormFields]);
 
   // Real-time Server-Sent Events subscription for 09:00 / 10:30 / 15:00 server scheduler triggers
   useEffect(() => {
@@ -311,6 +329,7 @@ export default function App() {
 
     es.addEventListener('vehicle_updated', (event) => {
       fetchDashboard();
+      fetchFormFields();
       if (parseEventSource(event) !== 'firebase_sync') {
         triggerPushSync();
       }
@@ -318,19 +337,21 @@ export default function App() {
 
     es.addEventListener('vehicles_imported', (event) => {
       fetchDashboard();
+      fetchFormFields();
       if (parseEventSource(event) !== 'firebase_sync') {
         triggerPushSync();
       }
     });
 
     es.addEventListener('sync_needed', () => {
+      fetchFormFields();
       triggerPushSync();
     });
 
     return () => {
       es.close();
     };
-  }, [fetchDashboard, fetchRepairs, triggerPushSync]);
+  }, [fetchDashboard, fetchRepairs, fetchFormFields, triggerPushSync]);
 
   const handleUnlockAndTestSound = async () => {
     await unlockAudio();
@@ -835,6 +856,7 @@ export default function App() {
                   onNavigate={setActiveSection}
                   onAddVehicle={() => {
                     setEditingVehicle(null);
+                    setVehicleModalMode('entry');
                     setVehicleModalOpen(true);
                   }}
                   onImportExcel={() => {
@@ -866,13 +888,21 @@ export default function App() {
               {activeSection === 'vehicles' && (
                 <VehiclesListView
                   vehicles={vehicles}
+                  formFields={formFields}
                   onAdd={() => {
                     setEditingVehicle(null);
+                    setVehicleModalMode('entry');
+                    setVehicleModalOpen(true);
+                  }}
+                  onConfigureFields={() => {
+                    setEditingVehicle(null);
+                    setVehicleModalMode('configure');
                     setVehicleModalOpen(true);
                   }}
                   onImportExcel={() => setImportModalOpen(true)}
                   onEdit={(v) => {
                     setEditingVehicle(v);
+                    setVehicleModalMode('entry');
                     setVehicleModalOpen(true);
                   }}
                   onDelete={(v) => setDeletingVehicle(v)}
@@ -989,6 +1019,7 @@ export default function App() {
                     triggerPushSync();
                   }}
                   onCustomFieldsUpdated={() => {
+                    fetchFormFields();
                     fetchDashboard();
                     triggerPushSync();
                   }}
@@ -1006,8 +1037,19 @@ export default function App() {
       <VehicleModal
         open={vehicleModalOpen}
         vehicle={editingVehicle}
+        initialMode={vehicleModalMode}
+        formFields={formFields}
         onClose={() => setVehicleModalOpen(false)}
-        onSaved={fetchDashboard}
+        onSaved={() => {
+          void fetchDashboard();
+          void fetchFormFields();
+          triggerPushSync();
+        }}
+        onFormFieldsChanged={() => {
+          void fetchFormFields();
+          void fetchDashboard();
+          triggerPushSync();
+        }}
         onOpenSettings={() => {
           setVehicleModalOpen(false);
           setActiveSection('settings');
@@ -1016,8 +1058,12 @@ export default function App() {
 
       <ExcelImportModal
         open={importModalOpen}
+        formFields={formFields}
         onClose={() => setImportModalOpen(false)}
-        onImported={fetchDashboard}
+        onImported={() => {
+          void fetchDashboard();
+          void fetchFormFields();
+        }}
       />
 
       <DeleteConfirmModal
@@ -1048,10 +1094,12 @@ export default function App() {
 
       <VehicleDetailDrawer
         vehicleId={detailVehicleId}
+        formFields={formFields}
         onClose={() => setDetailVehicleId(null)}
         onEdit={(v) => {
           setDetailVehicleId(null);
           setEditingVehicle(v);
+          setVehicleModalMode('entry');
           setVehicleModalOpen(true);
         }}
         onOpenInspectionUpdate={(v) => {

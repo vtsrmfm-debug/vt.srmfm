@@ -6,7 +6,7 @@ import {
   FileSpreadsheet,
   X,
 } from 'lucide-react';
-import type { CustomFieldDefinition } from '../types';
+import type { VehicleFormField } from '../types';
 import { formatDateFR } from '../utils/format';
 
 interface ParsedRow {
@@ -18,21 +18,41 @@ interface ParsedRow {
   telephone: string;
   derniere_visite: string;
   prochaine_visite: string;
+  notes?: string;
   customFields?: Record<string, string>;
 }
 
 interface ExcelImportModalProps {
   open: boolean;
+  formFields?: VehicleFormField[];
   onClose: () => void;
   onImported: () => void;
 }
 
-export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModalProps) {
+function getPreviewCellValue(row: ParsedRow, field: VehicleFormField): string {
+  if (field.is_system && field.system_field) {
+    const raw = String(row[field.system_field] ?? '').trim();
+    if (!raw) return '—';
+    return field.field_type === 'date' ? formatDateFR(raw) : raw;
+  }
+  const rawVal = String(row.customFields?.[field.field_key] ?? '').trim();
+  if (!rawVal) return '—';
+  if (field.field_type === 'date') return formatDateFR(rawVal);
+  if (field.field_type === 'boolean') return rawVal === 'true' ? 'Oui' : 'Non';
+  return rawVal;
+}
+
+export function ExcelImportModal({
+  open,
+  formFields: propFormFields,
+  onClose,
+  onImported,
+}: ExcelImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [committing, setCommitting] = useState(false);
-  const [customDefinitions, setCustomDefinitions] = useState<CustomFieldDefinition[]>([]);
+  const [activeFields, setActiveFields] = useState<VehicleFormField[]>(propFormFields ?? []);
   const [previewData, setPreviewData] = useState<{
     validRows: ParsedRow[];
     errors: Array<{ rowNumber: number; message: string }>;
@@ -48,11 +68,16 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
 
   useEffect(() => {
     if (!open) return;
-    fetch('/api/custom-field-definitions')
+    if (propFormFields && propFormFields.length > 0) {
+      setActiveFields(propFormFields);
+    }
+    fetch('/api/vehicle-form-fields')
       .then((res) => res.json())
-      .then((data) => setCustomDefinitions(data.definitions || []))
+      .then((data) => {
+        if (Array.isArray(data.fields)) setActiveFields(data.fields);
+      })
       .catch(() => {});
-  }, [open]);
+  }, [open, propFormFields]);
 
   if (!open) return null;
 
@@ -126,6 +151,11 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
     }
   };
 
+  const activeFieldKeys = new Set(activeFields.map((f) => f.field_key));
+  const extraDetectedCols = (previewData?.detectedCustomColumns ?? []).filter(
+    (col) => !activeFieldKeys.has(col.field_key)
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px]"
@@ -133,7 +163,7 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
       aria-modal="true"
       aria-labelledby="excel-import-modal-title"
     >
-      <div className="animate-modal-in bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div className="animate-modal-in bg-white rounded-xl border border-slate-200 w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-slate-200/90 bg-slate-50/50 rounded-t-xl shrink-0">
           <div>
@@ -141,7 +171,7 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
               Importer une liste Excel
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Importez ou mettez à jour vos véhicules depuis un fichier .xlsx, .xls ou .csv
+              Importez ou mettez à jour vos véhicules depuis un fichier .xlsx, .xls ou .csv (seule l&apos;immatriculation est obligatoire)
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -168,20 +198,16 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
           {/* Expected columns info */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
             <h3 className="text-xs font-semibold text-slate-900">
-              Colonnes attendues dans le fichier Excel
+              Colonnes configurées dans votre formulaire ({activeFields.length})
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-slate-600">
-              <div>1. Matricule du véhicule</div>
-              <div>2. Marque et modèle</div>
-              <div>3. Nom du conducteur</div>
-              <div>4. Numéro de téléphone WhatsApp</div>
-              <div>5. Date de la dernière visite technique</div>
-              <div>6. Date de la prochaine visite technique</div>
-              <div className="text-slate-500">7. Propriétaire / Leasing (optionnel)</div>
-              <div className="text-slate-500">8. Affectation (optionnel)</div>
-              {customDefinitions.map((def, idx) => (
-                <div key={def.id} className="text-slate-500">
-                  {9 + idx}. {def.field_name} (paramètres)
+              {activeFields.map((field, idx) => (
+                <div
+                  key={field.id}
+                  className={field.is_required ? 'font-semibold text-slate-900' : 'text-slate-600'}
+                >
+                  {idx + 1}. {field.field_name}
+                  {field.is_required ? ' *' : ''}
                 </div>
               ))}
             </div>
@@ -205,7 +231,7 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
                 Glissez-déposez votre fichier Excel ici ou sélectionnez-le sur votre ordinateur
               </p>
               <p className="text-xs text-slate-500">
-                Formats acceptés : .xlsx, .xls, .csv · Les véhicules existants (même matricule) sont mis à jour automatiquement
+                Formats acceptés : .xlsx, .xls, .csv · Les véhicules existants (même immatriculation) sont mis à jour automatiquement
               </p>
             </div>
 
@@ -274,7 +300,7 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
               {previewData.errors.length > 0 && (
                 <div className="p-4 bg-amber-50 border-b border-amber-200 space-y-1">
                   <div className="text-xs font-semibold text-amber-900">
-                    {previewData.errors.length} ligne(s) ignorée(s) pour données incomplètes :
+                    {previewData.errors.length} ligne(s) ignorée(s) :
                   </div>
                   <ul className="text-xs text-amber-800 list-disc pl-4 space-y-0.5">
                     {previewData.errors.slice(0, 8).map((err, i) => (
@@ -289,13 +315,12 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-2.5 px-4">Matricule</th>
-                        <th className="py-2.5 px-4">Marque et modèle</th>
-                        <th className="py-2.5 px-4">Conducteur</th>
-                        <th className="py-2.5 px-4">Téléphone</th>
-                        <th className="py-2.5 px-4">Dernière visite</th>
-                        <th className="py-2.5 px-4">Prochaine visite</th>
-                        {(previewData.detectedCustomColumns ?? []).map((col) => (
+                        {activeFields.map((col) => (
+                          <th key={col.id} className="py-2.5 px-4 whitespace-nowrap">
+                            {col.field_name}
+                          </th>
+                        ))}
+                        {extraDetectedCols.map((col) => (
                           <th key={col.field_key} className="py-2.5 px-4 whitespace-nowrap">
                             {col.field_name}
                           </th>
@@ -305,35 +330,23 @@ export function ExcelImportModal({ open, onClose, onImported }: ExcelImportModal
                     <tbody className="divide-y divide-slate-200 text-xs">
                       {previewData.validRows.map((row, idx) => (
                         <tr key={`${row.matricule}-${idx}`}>
-                          <td className="py-2.5 px-4 font-mono-tabular font-semibold text-slate-900">
-                            {row.matricule}
-                          </td>
-                          <td className="py-2.5 px-4 text-slate-700">{row.marque_modele}</td>
-                          <td className="py-2.5 px-4 text-slate-700">{row.conducteur}</td>
-                          <td className="py-2.5 px-4 font-mono-tabular text-slate-600">
-                            {row.telephone}
-                          </td>
-                          <td className="py-2.5 px-4 font-mono-tabular text-slate-600">
-                            {formatDateFR(row.derniere_visite)}
-                          </td>
-                          <td className="py-2.5 px-4 font-mono-tabular font-medium text-slate-900">
-                            {formatDateFR(row.prochaine_visite)}
-                          </td>
-                          {(previewData.detectedCustomColumns ?? []).map((col) => {
-                            const rawVal = row.customFields?.[col.field_key] ?? '';
-                            const def = customDefinitions.find((d) => d.field_key === col.field_key);
-                            let display = rawVal || '—';
-                            if (rawVal && def?.field_type === 'date') {
-                              display = formatDateFR(rawVal);
-                            } else if (rawVal && def?.field_type === 'boolean') {
-                              display = rawVal === 'true' ? 'Oui' : 'Non';
-                            }
-                            return (
-                              <td key={col.field_key} className="py-2.5 px-4 text-slate-600">
-                                {display}
-                              </td>
-                            );
-                          })}
+                          {activeFields.map((col) => (
+                            <td
+                              key={col.id}
+                              className={`py-2.5 px-4 whitespace-nowrap ${
+                                col.system_field === 'matricule'
+                                  ? 'font-mono-tabular font-semibold text-slate-900'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {getPreviewCellValue(row, col)}
+                            </td>
+                          ))}
+                          {extraDetectedCols.map((col) => (
+                            <td key={col.field_key} className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
+                              {row.customFields?.[col.field_key] || '—'}
+                            </td>
+                          ))}
                         </tr>
                       ))}
                     </tbody>
