@@ -1,9 +1,11 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import {
+  clearSyncDeletion,
   createCustomFieldDefinition,
   createDatabaseBackup,
   db,
@@ -16,6 +18,7 @@ import {
   getCustomFieldsMapForAllVehicles,
   logHistory,
   type NotificationRow,
+  recordSyncDeletion,
   reorderCustomFieldDefinitions,
   replaceVehicleCustomFields,
   sanitizeCustomFieldsInput,
@@ -25,6 +28,7 @@ import {
   type VehicleCustomFieldDTO,
   type VehicleRow,
 } from './server/db.ts';
+import { registerSyncRoutes } from './server/sync.ts';
 import {
   buildTemplateExcelBuffer,
   buildVehiclesExcelBuffer,
@@ -192,6 +196,7 @@ export function createApp() {
       res.status(result.status ?? 400).json({ error: result.error });
       return;
     }
+    broadcastEvent('sync_needed', { entity: 'customField' });
     res.status(201).json({
       definition: result.definition,
       definitions: getAllCustomFieldDefinitions(),
@@ -203,6 +208,7 @@ export function createApp() {
       ? req.body.ids.map((x: unknown) => Number(x))
       : [];
     const definitions = reorderCustomFieldDefinitions(ids);
+    broadcastEvent('sync_needed', { entity: 'customField' });
     res.json({ definitions });
   });
 
@@ -222,6 +228,7 @@ export function createApp() {
       res.status(result.status ?? 400).json({ error: result.error });
       return;
     }
+    broadcastEvent('sync_needed', { entity: 'customField' });
     res.json({
       definition: result.definition,
       definitions: getAllCustomFieldDefinitions(),
@@ -240,6 +247,7 @@ export function createApp() {
       res.status(result.status ?? 400).json({ error: result.error });
       return;
     }
+    broadcastEvent('sync_needed', { entity: 'customField' });
     res.json({ deleted: true, definitions: getAllCustomFieldDefinitions() });
   });
 
@@ -346,17 +354,19 @@ export function createApp() {
     }
 
     const now = getCasablancaNow();
+    const syncUid = crypto.randomUUID();
     let vehicleId = 0;
 
     const tx = db.transaction(() => {
       const info = db
         .prepare(
           `INSERT INTO vehicles (
-            matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
+            sync_uid, matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
             derniere_visite, prochaine_visite, notes, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
+          syncUid,
           matricule,
           marqueModele,
           proprietaire,
@@ -371,6 +381,7 @@ export function createApp() {
         );
 
       vehicleId = Number(info.lastInsertRowid);
+      clearSyncDeletion('vehicle', syncUid);
       if (customFieldsParsed.fields.length > 0) {
         replaceVehicleCustomFields(vehicleId, customFieldsParsed.fields, now.iso);
       }
@@ -392,6 +403,7 @@ export function createApp() {
 
     tx();
     evaluateReminders();
+    broadcastEvent('sync_needed', { entity: 'vehicle', vehicleId });
 
     const created = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vehicleId) as VehicleRow;
     res.status(201).json({
@@ -521,6 +533,7 @@ export function createApp() {
 
     tx();
     evaluateReminders();
+    broadcastEvent('sync_needed', { entity: 'vehicle', vehicleId: id });
 
     const updated = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(id) as VehicleRow;
     res.json({
@@ -606,6 +619,7 @@ export function createApp() {
 
     const updated = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(id) as VehicleRow;
     broadcastEvent('vehicle_updated', { vehicleId: id });
+    broadcastEvent('sync_needed', { entity: 'vehicle', vehicleId: id });
     res.json({
       vehicle: enrichVehicle(updated, now.dateStr, getAllSettings()),
     });
@@ -669,6 +683,7 @@ export function createApp() {
       });
 
       tx();
+      broadcastEvent('sync_needed', { entity: 'vehicle', vehicleId: id });
     } else if (notificationId) {
       // Simple click on NON: record user_choice='NON' without closing the notification yet
       db.prepare(
@@ -702,12 +717,16 @@ export function createApp() {
     }
 
     db.prepare('DELETE FROM vehicles WHERE id = ?').run(id);
+    if (existing.sync_uid) {
+      recordSyncDeletion('vehicle', existing.sync_uid, getCasablancaNow().iso);
+    }
     logHistory(
       null,
       existing.matricule,
       'SUPPRESSION',
       `Véhicule ${existing.matricule} (${existing.marque_modele}) supprimé`
     );
+    broadcastEvent('sync_needed', { entity: 'vehicle', deletedId: id });
     res.json({ deleted: true });
   });
 
@@ -742,9 +761,9 @@ export function createApp() {
     const findStmt = db.prepare('SELECT * FROM vehicles WHERE matricule = ?');
     const insertStmt = db.prepare(`
       INSERT INTO vehicles (
-        matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
+        sync_uid, matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
         derniere_visite, prochaine_visite, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateStmt = db.prepare(`
       UPDATE vehicles SET
@@ -788,7 +807,9 @@ export function createApp() {
           }
           updated++;
         } else {
+          const newSyncUid = crypto.randomUUID();
           const info = insertStmt.run(
+            newSyncUid,
             row.matricule,
             row.marque_modele,
             row.proprietaire,
@@ -836,6 +857,7 @@ export function createApp() {
     tx();
     evaluateReminders();
     broadcastEvent('vehicles_imported', { inserted, updated });
+    broadcastEvent('sync_needed', { entity: 'vehicle', inserted, updated });
 
     res.json({
       inserted,
@@ -1009,6 +1031,7 @@ export function createApp() {
     syncToLegacy('chaabi_recipients_json', 'chaabi_lld_emails');
     syncToLegacy('wafa_recipients_json', 'wafa_lld_emails');
     const updated = updateSettings(incoming);
+    broadcastEvent('sync_needed', { entity: 'settings' });
     res.json({ settings: updated });
   });
 
@@ -1041,6 +1064,9 @@ export function createApp() {
 
   // Register Repair & Maintenance module routes
   registerRepairRoutes(app);
+
+  // Register Firebase Sync bridge routes
+  registerSyncRoutes(app);
 
   return app;
 }

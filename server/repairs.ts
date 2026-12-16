@@ -4,6 +4,7 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import {
+  clearSyncDeletion,
   db,
   generateNextRequestNumber,
   getAllSettings,
@@ -15,6 +16,7 @@ import {
   getRepairQuotes,
   getRepairRecipientsByOwner,
   logRepairHistory,
+  recordSyncDeletion,
   type RepairNotificationRow,
   type RepairRecipientConfig,
   type RepairRequestRow,
@@ -582,6 +584,7 @@ export function registerRepairRoutes(app: Express): void {
     const requestNumber = generateNextRequestNumber(yearStr);
     const recipientCfg = resolveRecipientsForOwner(proprietaire, settings);
 
+    const syncUid = crypto.randomUUID();
     let createdId = 0;
     const tx = db.transaction(() => {
       if (matchedVehicle) {
@@ -597,12 +600,13 @@ export function registerRepairRoutes(app: Express): void {
       const info = db
         .prepare(
           `INSERT INTO repair_requests (
-            request_number, vehicle_id, matricule, marque_modele, proprietaire, affectation,
+            sync_uid, request_number, vehicle_id, matricule, marque_modele, proprietaire, affectation,
             conducteur, telephone, nature_intervention, tire_reference, kilometrage, notes, status,
             outlook_recipients, outlook_cc, outlook_bcc, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DEMANDE_ENREGISTREE', ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DEMANDE_ENREGISTREE', ?, ?, ?, ?, ?)`
         )
         .run(
+          syncUid,
           requestNumber,
           vehicleId,
           matricule,
@@ -623,6 +627,7 @@ export function registerRepairRoutes(app: Express): void {
         );
 
       createdId = Number(info.lastInsertRowid);
+      clearSyncDeletion('repairRequest', syncUid);
 
       logRepairHistory(
         createdId,
@@ -858,6 +863,9 @@ export function registerRepairRoutes(app: Express): void {
     }
 
     db.prepare('DELETE FROM repair_requests WHERE id = ?').run(id);
+    if (existing.sync_uid) {
+      recordSyncDeletion('repairRequest', existing.sync_uid, getCasablancaNow().iso);
+    }
     logRepairHistory(
       null,
       existing.request_number,

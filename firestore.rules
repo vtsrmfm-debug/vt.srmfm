@@ -1,0 +1,372 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'hsalmi345@gmail.com'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRecipientBucket(bucket) {
+      return bucket is map
+        && bucket.keys().hasAll(['to', 'cc', 'bcc'])
+        && bucket.keys().hasOnly(['to', 'cc', 'bcc'])
+        && bucket.to is list && bucket.to.size() <= 25
+        && (bucket.to.size() == 0 || (bucket.to[0] is string && bucket.to[0].size() <= 160))
+        && bucket.cc is list && bucket.cc.size() <= 25
+        && (bucket.cc.size() == 0 || (bucket.cc[0] is string && bucket.cc[0].size() <= 160))
+        && bucket.bcc is list && bucket.bcc.size() <= 25
+        && (bucket.bcc.size() == 0 || (bucket.bcc[0] is string && bucket.bcc[0].size() <= 160));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isStringRange(data.email, 3, 200)
+        && isStringRange(data.displayName, 0, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'syncUid', 'matricule', 'marqueModele', 'proprietaire',
+          'affectation', 'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
+          'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
+          'customFieldMeta', 'isDeleted', 'localCreatedAt', 'localUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'syncUid', 'matricule', 'marqueModele', 'proprietaire',
+          'affectation', 'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
+          'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
+          'customFieldMeta', 'isDeleted', 'localCreatedAt', 'localUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.syncUid)
+        && isStringRange(data.matricule, 1, 64)
+        && isStringRange(data.marqueModele, 0, 200)
+        && isStringRange(data.proprietaire, 0, 100)
+        && isStringRange(data.affectation, 0, 200)
+        && isStringRange(data.conducteur, 0, 160)
+        && isStringRange(data.telephone, 0, 60)
+        && isStringRange(data.derniereVisite, 0, 32)
+        && isStringRange(data.prochaineVisite, 0, 32)
+        && isStringRange(data.updatedDatesAt, 0, 40)
+        && isStringRange(data.lastRelanceDate, 0, 32)
+        && isStringRange(data.notes, 0, 4000)
+        && data.customFieldValues is map && data.customFieldValues.size() <= 50
+        && data.customFieldMeta is map && data.customFieldMeta.size() <= 50
+        && data.isDeleted is bool
+        && isStringRange(data.localCreatedAt, 0, 40)
+        && isStringRange(data.localUpdatedAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomField(data, userId, fieldKey) {
+      return data.keys().hasAll([
+          'ownerId', 'fieldKey', 'fieldName', 'fieldType', 'options',
+          'sortOrder', 'isDeleted', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fieldKey', 'fieldName', 'fieldType', 'options',
+          'sortOrder', 'isDeleted', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.fieldKey)
+        && data.fieldKey == fieldKey
+        && isStringRange(data.fieldName, 1, 120)
+        && data.fieldType in ['text', 'number', 'date', 'phone', 'select', 'boolean']
+        && data.options is list && data.options.size() <= 30
+        && (data.options.size() == 0 || (data.options[0] is string && data.options[0].size() <= 120))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.isDeleted is bool
+        && isStringRange(data.localUpdatedAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepairRequest(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'syncUid', 'requestNumber', 'vehicleSyncUid', 'matricule',
+          'marqueModele', 'proprietaire', 'affectation', 'conducteur', 'telephone',
+          'natureIntervention', 'tireReference', 'kilometrage', 'prestataire', 'notes',
+          'status', 'outlookOpenedAt', 'outlookSentConfirmed', 'outlookSentAt',
+          'reminderCount', 'lastReminderSentAt', 'bcReceived', 'bcReceivedAt',
+          'avisEstablishedAt', 'avisSentAt', 'otReceived', 'otReceivedAt',
+          'whatsappPreparedAt', 'whatsappSentConfirmed', 'whatsappSentAt',
+          'closedAt', 'interventions', 'quotes', 'isDeleted',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'syncUid', 'requestNumber', 'vehicleSyncUid', 'matricule',
+          'marqueModele', 'proprietaire', 'affectation', 'conducteur', 'telephone',
+          'natureIntervention', 'tireReference', 'kilometrage', 'prestataire', 'notes',
+          'status', 'outlookOpenedAt', 'outlookSentConfirmed', 'outlookSentAt',
+          'reminderCount', 'lastReminderSentAt', 'bcReceived', 'bcReceivedAt',
+          'avisEstablishedAt', 'avisSentAt', 'otReceived', 'otReceivedAt',
+          'whatsappPreparedAt', 'whatsappSentConfirmed', 'whatsappSentAt',
+          'closedAt', 'interventions', 'quotes', 'isDeleted',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.syncUid)
+        && isStringRange(data.requestNumber, 1, 64)
+        && isStringRange(data.vehicleSyncUid, 0, 128)
+        && isStringRange(data.matricule, 1, 64)
+        && isStringRange(data.marqueModele, 0, 200)
+        && isStringRange(data.proprietaire, 0, 100)
+        && isStringRange(data.affectation, 0, 200)
+        && isStringRange(data.conducteur, 0, 160)
+        && isStringRange(data.telephone, 0, 60)
+        && isStringRange(data.natureIntervention, 0, 300)
+        && isStringRange(data.tireReference, 0, 200)
+        && data.kilometrage is number && data.kilometrage >= 0
+        && isStringRange(data.prestataire, 0, 200)
+        && isStringRange(data.notes, 0, 4000)
+        && isStringRange(data.status, 1, 50)
+        && isStringRange(data.outlookOpenedAt, 0, 40)
+        && data.outlookSentConfirmed is number && data.outlookSentConfirmed >= 0 && data.outlookSentConfirmed <= 1
+        && isStringRange(data.outlookSentAt, 0, 40)
+        && data.reminderCount is number && data.reminderCount >= 0
+        && isStringRange(data.lastReminderSentAt, 0, 40)
+        && data.bcReceived is number && data.bcReceived >= 0 && data.bcReceived <= 1
+        && isStringRange(data.bcReceivedAt, 0, 40)
+        && isStringRange(data.avisEstablishedAt, 0, 40)
+        && isStringRange(data.avisSentAt, 0, 40)
+        && data.otReceived is number && data.otReceived >= 0 && data.otReceived <= 1
+        && isStringRange(data.otReceivedAt, 0, 40)
+        && isStringRange(data.whatsappPreparedAt, 0, 40)
+        && data.whatsappSentConfirmed is number && data.whatsappSentConfirmed >= 0 && data.whatsappSentConfirmed <= 1
+        && isStringRange(data.whatsappSentAt, 0, 40)
+        && isStringRange(data.closedAt, 0, 40)
+        && data.interventions is list && data.interventions.size() <= 30
+        && (data.interventions.size() == 0 || data.interventions[0] is map)
+        && data.quotes is list && data.quotes.size() <= 3
+        && (data.quotes.size() == 0 || data.quotes[0] is map)
+        && data.isDeleted is bool
+        && isStringRange(data.localCreatedAt, 0, 40)
+        && isStringRange(data.localUpdatedAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'timezone', 'defaultCountryCode', 'soundEnabled',
+          'autoBackupEnabled', 'companyName', 'updatedBadgeDays',
+          'repairReminderTime', 'repairStorageSubfolder', 'appPublicUrl',
+          'chaabiRecipients', 'wafaRecipients', 'mrougeRecipients',
+          'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'timezone', 'defaultCountryCode', 'soundEnabled',
+          'autoBackupEnabled', 'companyName', 'updatedBadgeDays',
+          'repairReminderTime', 'repairStorageSubfolder', 'appPublicUrl',
+          'chaabiRecipients', 'wafaRecipients', 'mrougeRecipients',
+          'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isStringRange(data.timezone, 1, 80)
+        && isStringRange(data.defaultCountryCode, 1, 10)
+        && isStringRange(data.soundEnabled, 1, 10)
+        && isStringRange(data.autoBackupEnabled, 1, 10)
+        && isStringRange(data.companyName, 0, 150)
+        && isStringRange(data.updatedBadgeDays, 1, 10)
+        && isStringRange(data.repairReminderTime, 0, 10)
+        && isStringRange(data.repairStorageSubfolder, 0, 100)
+        && isStringRange(data.appPublicUrl, 0, 300)
+        && isValidRecipientBucket(data.chaabiRecipients)
+        && isValidRecipientBucket(data.wafaRecipients)
+        && isValidRecipientBucket(data.mrougeRecipients)
+        && isStringRange(data.localUpdatedAt, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      match /vehicles/{vehicleId} {
+        allow get: if isValidId(userId) && isValidId(vehicleId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.ownerId == userId;
+        allow create: if isValidId(userId) && isValidId(vehicleId)
+          && isOwner(userId)
+          && isValidVehicle(incoming(), userId)
+          && incoming().syncUid == vehicleId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(vehicleId)
+          && isValidVehicle(incoming(), userId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().syncUid == existing().syncUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'matricule', 'marqueModele', 'proprietaire', 'affectation',
+              'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
+              'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
+              'customFieldMeta', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(vehicleId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /customFields/{fieldKey} {
+        allow get: if isValidId(userId) && isValidId(fieldKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.ownerId == userId;
+        allow create: if isValidId(userId) && isValidId(fieldKey)
+          && isOwner(userId)
+          && isValidCustomField(incoming(), userId, fieldKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(fieldKey)
+          && isValidCustomField(incoming(), userId, fieldKey)
+          && (isOwner(userId) || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().fieldKey == existing().fieldKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fieldName', 'fieldType', 'options', 'sortOrder',
+              'isDeleted', 'localUpdatedAt', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(fieldKey) && (isOwner(userId) || isAdmin());
+      }
+
+      match /repairRequests/{requestId} {
+        allow get: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.ownerId == userId;
+        allow create: if isValidId(userId) && isValidId(requestId)
+          && isOwner(userId)
+          && isValidRepairRequest(incoming(), userId)
+          && incoming().syncUid == requestId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(requestId)
+          && isValidRepairRequest(incoming(), userId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().syncUid == existing().syncUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'CLOTUREE' || isAdmin())
+          && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'requestNumber', 'vehicleSyncUid', 'matricule', 'marqueModele',
+              'proprietaire', 'affectation', 'conducteur', 'telephone',
+              'natureIntervention', 'tireReference', 'kilometrage', 'prestataire',
+              'notes', 'status', 'outlookOpenedAt', 'outlookSentConfirmed',
+              'outlookSentAt', 'reminderCount', 'lastReminderSentAt',
+              'bcReceived', 'bcReceivedAt', 'avisEstablishedAt', 'avisSentAt',
+              'otReceived', 'otReceivedAt', 'whatsappPreparedAt',
+              'whatsappSentConfirmed', 'whatsappSentAt', 'closedAt',
+              'interventions', 'quotes', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && settingId == 'app' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) && settingId == 'app'
+          && isOwner(userId)
+          && isValidSettings(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && settingId == 'app'
+          && isValidSettings(incoming(), userId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'timezone', 'defaultCountryCode', 'soundEnabled', 'autoBackupEnabled',
+              'companyName', 'updatedBadgeDays', 'repairReminderTime',
+              'repairStorageSubfolder', 'appPublicUrl', 'chaabiRecipients',
+              'wafaRecipients', 'mrougeRecipients', 'localUpdatedAt', 'updatedAt'
+            ])
+          );
+        allow delete: if false;
+      }
+    }
+  }
+}

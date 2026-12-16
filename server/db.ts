@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
@@ -303,6 +304,45 @@ for (const [col, sql] of repairMigrations) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_repairs_signed_avis_token ON repair_requests(signed_avis_token)');
 
+// Safe migration for Firebase sync tracking (sync_uid, sync_deletions, sync_metadata)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sync_deletions (
+    entity_type TEXT NOT NULL,
+    sync_uid TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    PRIMARY KEY (entity_type, sync_uid)
+  );
+
+  CREATE TABLE IF NOT EXISTS sync_metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+`);
+
+if (!vehicleColSet.has('sync_uid')) {
+  db.exec('ALTER TABLE vehicles ADD COLUMN sync_uid TEXT');
+}
+const missingVehicleSyncRows = db
+  .prepare("SELECT id FROM vehicles WHERE sync_uid IS NULL OR TRIM(sync_uid) = ''")
+  .all() as Array<{ id: number }>;
+const assignVehicleSyncStmt = db.prepare('UPDATE vehicles SET sync_uid = ? WHERE id = ?');
+for (const row of missingVehicleSyncRows) {
+  assignVehicleSyncStmt.run(crypto.randomUUID(), row.id);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_vehicles_sync_uid ON vehicles(sync_uid)');
+
+if (!repairReqColSet.has('sync_uid')) {
+  db.exec('ALTER TABLE repair_requests ADD COLUMN sync_uid TEXT');
+}
+const missingRepairSyncRows = db
+  .prepare("SELECT id FROM repair_requests WHERE sync_uid IS NULL OR TRIM(sync_uid) = ''")
+  .all() as Array<{ id: number }>;
+const assignRepairSyncStmt = db.prepare('UPDATE repair_requests SET sync_uid = ? WHERE id = ?');
+for (const row of missingRepairSyncRows) {
+  assignRepairSyncStmt.run(crypto.randomUUID(), row.id);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_repairs_sync_uid ON repair_requests(sync_uid)');
+
 const EMPTY_RECIPIENTS_JSON = '{"to":[],"cc":[],"bcc":[]}';
 
 const defaultSettings: Record<string, string> = {
@@ -378,6 +418,7 @@ try {
 
 export interface VehicleRow {
   id: number;
+  sync_uid?: string;
   matricule: string;
   marque_modele: string;
   proprietaire: string;
@@ -501,6 +542,7 @@ export interface RepairQuoteDTO {
 
 export interface RepairRequestRow {
   id: number;
+  sync_uid?: string;
   request_number: string;
   vehicle_id: number | null;
   matricule: string;
@@ -577,6 +619,45 @@ export interface RepairHistoryLogRow {
   created_at: string;
 }
 
+export function getSyncMeta(key: string): string {
+  const row = db.prepare('SELECT value FROM sync_metadata WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined;
+  return row?.value ?? '';
+}
+
+export function setSyncMeta(key: string, value: string): void {
+  db.prepare(
+    'INSERT INTO sync_metadata (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, value);
+}
+
+export function recordSyncDeletion(
+  entityType: 'vehicle' | 'customField' | 'repairRequest',
+  syncUid: string,
+  deletedAtIso: string
+): void {
+  const cleanId = String(syncUid || '').trim();
+  if (!cleanId) return;
+  db.prepare(
+    `INSERT INTO sync_deletions (entity_type, sync_uid, deleted_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(entity_type, sync_uid) DO UPDATE SET deleted_at = excluded.deleted_at`
+  ).run(entityType, cleanId, deletedAtIso);
+}
+
+export function clearSyncDeletion(
+  entityType: 'vehicle' | 'customField' | 'repairRequest',
+  syncUid: string
+): void {
+  const cleanId = String(syncUid || '').trim();
+  if (!cleanId) return;
+  db.prepare('DELETE FROM sync_deletions WHERE entity_type = ? AND sync_uid = ?').run(
+    entityType,
+    cleanId
+  );
+}
+
 export function getAllSettings(): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{
     key: string;
@@ -589,7 +670,10 @@ export function getAllSettings(): Record<string, string> {
   return result;
 }
 
-export function updateSettings(entries: Record<string, string>): Record<string, string> {
+export function updateSettings(
+  entries: Record<string, string>,
+  skipMetaTouch = false
+): Record<string, string> {
   const upsert = db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   );
@@ -598,6 +682,9 @@ export function updateSettings(entries: Record<string, string>): Record<string, 
       if (k in defaultSettings) {
         upsert.run(k, String(v));
       }
+    }
+    if (!skipMetaTouch) {
+      setSyncMeta('settings_updated_at', getCasablancaNow().iso);
     }
   });
   tx(Object.entries(entries));
@@ -1109,6 +1196,7 @@ export function createCustomFieldDefinition(input: {
     parsed.field_key
   );
 
+  clearSyncDeletion('customField', parsed.field_key);
   const created = db
     .prepare('SELECT * FROM custom_field_definitions WHERE id = ?')
     .get(createdId) as CustomFieldDefinitionRow;
@@ -1213,6 +1301,7 @@ export function deleteCustomFieldDefinition(
       ).run(id, existing.field_key);
     }
     db.prepare('DELETE FROM custom_field_definitions WHERE id = ?').run(id);
+    recordSyncDeletion('customField', existing.field_key, getCasablancaNow().iso);
   });
   tx();
   return { deleted: true };

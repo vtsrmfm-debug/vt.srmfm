@@ -1,0 +1,580 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil utilisateur authentifié propriétaire d'un espace de synchronisation FlotteContrôle.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifiant Firebase Auth UID"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Adresse e-mail vérifiée"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Nom affiché"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de création"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Horodatage serveur de mise à jour"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "VehicleDoc": {
+      "title": "VehicleDoc",
+      "description": "Fiche véhicule synchronisée avec dates de visite technique et valeurs des champs personnalisés.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "syncUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matricule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "marqueModele": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "proprietaire": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "affectation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "conducteur": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "derniereVisite": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "prochaineVisite": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "updatedDatesAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastRelanceDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "customFieldValues": {
+          "type": "object",
+          "description": "Valeurs des champs personnalisés indexées par field_key"
+        },
+        "customFieldMeta": {
+          "type": "object",
+          "description": "Métadonnées des champs personnalisés indexées par field_key"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "localCreatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "localUpdatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "syncUid",
+        "matricule",
+        "marqueModele",
+        "proprietaire",
+        "affectation",
+        "conducteur",
+        "telephone",
+        "derniereVisite",
+        "prochaineVisite",
+        "updatedDatesAt",
+        "lastRelanceDate",
+        "notes",
+        "customFieldValues",
+        "customFieldMeta",
+        "isDeleted",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomFieldDefDoc": {
+      "title": "CustomFieldDefDoc",
+      "description": "Définition globale d'un champ personnalisé véhicule.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fieldType": {
+          "type": "string",
+          "enum": ["text", "number", "date", "phone", "select", "boolean"]
+        },
+        "options": {
+          "type": "array",
+          "description": "Options pour les listes déroulantes (max 30)"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "localUpdatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fieldKey",
+        "fieldName",
+        "fieldType",
+        "options",
+        "sortOrder",
+        "isDeleted",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RepairRequestDoc": {
+      "title": "RepairRequestDoc",
+      "description": "Demande de réparation / entretien avec suivi du circuit, interventions et 3 devis comparatifs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "syncUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "vehicleSyncUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "matricule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "marqueModele": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "proprietaire": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "affectation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "conducteur": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "telephone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "natureIntervention": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "tireReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "kilometrage": {
+          "type": "number"
+        },
+        "prestataire": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "outlookOpenedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "outlookSentConfirmed": {
+          "type": "number"
+        },
+        "outlookSentAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "reminderCount": {
+          "type": "number"
+        },
+        "lastReminderSentAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "bcReceived": {
+          "type": "number"
+        },
+        "bcReceivedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "avisEstablishedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "avisSentAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "otReceived": {
+          "type": "number"
+        },
+        "otReceivedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "whatsappPreparedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "whatsappSentConfirmed": {
+          "type": "number"
+        },
+        "whatsappSentAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "closedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "interventions": {
+          "type": "array",
+          "description": "Prestations M-ROUGE (max 30)"
+        },
+        "quotes": {
+          "type": "array",
+          "description": "3 devis comparatifs M-ROUGE (max 3)"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
+        "localCreatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "localUpdatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "syncUid",
+        "requestNumber",
+        "vehicleSyncUid",
+        "matricule",
+        "marqueModele",
+        "proprietaire",
+        "affectation",
+        "conducteur",
+        "telephone",
+        "natureIntervention",
+        "tireReference",
+        "kilometrage",
+        "prestataire",
+        "notes",
+        "status",
+        "outlookOpenedAt",
+        "outlookSentConfirmed",
+        "outlookSentAt",
+        "reminderCount",
+        "lastReminderSentAt",
+        "bcReceived",
+        "bcReceivedAt",
+        "avisEstablishedAt",
+        "avisSentAt",
+        "otReceived",
+        "otReceivedAt",
+        "whatsappPreparedAt",
+        "whatsappSentConfirmed",
+        "whatsappSentAt",
+        "closedAt",
+        "interventions",
+        "quotes",
+        "isDeleted",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppSettingsDoc": {
+      "title": "AppSettingsDoc",
+      "description": "Paramètres généraux et listes de destinataires Outlook (À, Cc, Cci) par propriétaire.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "defaultCountryCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "soundEnabled": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "autoBackupEnabled": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "updatedBadgeDays": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "repairReminderTime": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10
+        },
+        "repairStorageSubfolder": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "appPublicUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "chaabiRecipients": {
+          "type": "object"
+        },
+        "wafaRecipients": {
+          "type": "object"
+        },
+        "mrougeRecipients": {
+          "type": "object"
+        },
+        "localUpdatedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "timezone",
+        "defaultCountryCode",
+        "soundEnabled",
+        "autoBackupEnabled",
+        "companyName",
+        "updatedBadgeDays",
+        "repairReminderTime",
+        "repairStorageSubfolder",
+        "appPublicUrl",
+        "chaabiRecipients",
+        "wafaRecipients",
+        "mrougeRecipients",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Profil privé de l'utilisateur authentifié"
+    },
+    "/users/{userId}/vehicles/{vehicleId}": {
+      "schema": {
+        "$ref": "#/entities/VehicleDoc"
+      },
+      "description": "Véhicules et valeurs de champs personnalisés synchronisés"
+    },
+    "/users/{userId}/customFields/{fieldKey}": {
+      "schema": {
+        "$ref": "#/entities/CustomFieldDefDoc"
+      },
+      "description": "Définitions globales des champs personnalisés"
+    },
+    "/users/{userId}/repairRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/RepairRequestDoc"
+      },
+      "description": "Demandes de réparation et entretien (CHAABI LLD, WAFA LLD, M-ROUGE)"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/AppSettingsDoc"
+      },
+      "description": "Configuration globale et destinataires Outlook (doc 'app')"
+    }
+  }
+}
