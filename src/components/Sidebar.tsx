@@ -1,11 +1,13 @@
 import {
+  Archive,
   Bell,
   CalendarClock,
+  ClipboardList,
   ClockAlert,
-  FileSpreadsheet,
   LayoutDashboard,
   Settings,
   Truck,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { NavSection } from '../types';
@@ -18,6 +20,9 @@ interface SidebarProps {
     upcoming: number;
     pendingUpdate: number;
     unreadNotifications: number;
+    activeRepairs: number;
+    closedRepairs: number;
+    unreadRepairNotifications: number;
   };
   companyName: string;
   mobileOpen: boolean;
@@ -38,6 +43,7 @@ export function Sidebar({
     icon: typeof LayoutDashboard;
     count?: number;
     urgent?: boolean;
+    nested?: boolean;
   }> = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     {
@@ -46,7 +52,29 @@ export function Sidebar({
       icon: Truck,
       count: counts.vehicles,
     },
-    { id: 'import', label: 'Importation Excel', icon: FileSpreadsheet },
+    {
+      id: 'repairs',
+      label: 'Demande de réparation / entretien',
+      icon: Wrench,
+    },
+    {
+      id: 'repairs_active',
+      label: 'Liste des demandes de réparation / entretien en cours',
+      icon: ClipboardList,
+      count:
+        counts.unreadRepairNotifications > 0
+          ? counts.unreadRepairNotifications
+          : counts.activeRepairs,
+      urgent: counts.unreadRepairNotifications > 0,
+      nested: true,
+    },
+    {
+      id: 'repairs_history',
+      label: 'Historique des demandes clôturées',
+      icon: Archive,
+      count: counts.closedRepairs,
+      nested: true,
+    },
     {
       id: 'upcoming',
       label: 'Visites à effectuer',
@@ -103,7 +131,9 @@ export function Sidebar({
                 onSelect(item.id);
                 onCloseMobile();
               }}
-              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 min-h-[42px] ${
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                item.nested ? 'pl-6 text-[13px] min-h-[38px]' : 'text-sm min-h-[42px]'
+              } ${
                 active
                   ? 'bg-slate-900 text-white font-medium'
                   : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900 font-normal'
@@ -137,7 +167,7 @@ export function Sidebar({
 
       <div className="px-5 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-1 shrink-0">
         <div className="font-medium text-slate-700">Planification active</div>
-        <div>Rappels 09h00 et 15h00 · Africa/Casablanca</div>
+        <div>Rappels 09h00, 10h30 et 15h00 · Africa/Casablanca</div>
       </div>
     </div>
   );

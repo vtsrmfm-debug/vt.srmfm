@@ -5,7 +5,10 @@ import {
   db,
   getAllSettings,
   logHistory,
+  logRepairHistory,
   type NotificationRow,
+  type RepairNotificationRow,
+  type RepairRequestRow,
   type VehicleRow,
 } from './db.ts';
 import {
@@ -14,6 +17,7 @@ import {
   diffDaysYMD,
   formatDateFR,
   getCasablancaNow,
+  parseTimeHHMM,
   type TriggerType,
 } from './utils.ts';
 
@@ -170,6 +174,124 @@ export function evaluateReminders(nowOverride?: CasablancaTime): {
   return { created, evaluatedAt: now };
 }
 
+export function evaluateRepairReminders(nowOverride?: CasablancaTime): {
+  created: RepairNotificationRow[];
+  evaluatedAt: CasablancaTime;
+  reminderTime: string;
+} {
+  const now = nowOverride ?? getCasablancaNow();
+  const settings = getAllSettings();
+  const parsedTime = parseTimeHHMM(settings.repair_reminder_time, 10, 30);
+  const currentMinutes = now.hour * 60 + now.minute;
+  const targetMinutes = parsedTime.hour * 60 + parsedTime.minute;
+
+  if (currentMinutes < targetMinutes) {
+    return { created: [], evaluatedAt: now, reminderTime: parsedTime.timeStr };
+  }
+
+  const activeRequests = db
+    .prepare(
+      `SELECT * FROM repair_requests
+       WHERE status != 'CLOTUREE'
+         AND whatsapp_sent_confirmed = 0
+         AND proprietaire = 'CHAABI LLD'
+         AND status IN ('DEMANDE_TRANSMISE', 'EN_ATTENTE_BC', 'RAPPEL_ENVOYE', 'BC_RECU', 'CONDUCTEUR_A_INFORMER')`
+    )
+    .all() as RepairRequestRow[];
+
+  const insertRepairNotif = db.prepare(`
+    INSERT OR IGNORE INTO repair_notifications (
+      repair_request_id, matricule, proprietaire, conducteur, telephone,
+      reminder_phase, trigger_date, scheduled_time, message, status, sound_played, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?)
+  `);
+
+  const created: RepairNotificationRow[] = [];
+
+  const runTx = db.transaction(() => {
+    for (const req of activeRequests) {
+      const createdDate = req.created_at.slice(0, 10);
+      if (createdDate > now.dateStr) continue;
+
+      const phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' =
+        req.bc_received === 0 ? 'ATTENTE_BC' : 'ACTION_WHATSAPP';
+
+      if (
+        phase === 'ATTENTE_BC' &&
+        createdDate === now.dateStr &&
+        req.created_at.slice(11, 16) > parsedTime.timeStr
+      ) {
+        continue;
+      }
+
+      const message =
+        phase === 'ATTENTE_BC'
+          ? `RAPPEL : Vérifier la réception du bon de commande pour la réparation du véhicule ${req.matricule}.`
+          : `ACTION REQUISE : Envoyer le bon de commande ou les instructions au conducteur du véhicule ${req.matricule}.`;
+
+      // Supersede older PENDING reminders from previous days or previous phase
+      db.prepare(
+        `UPDATE repair_notifications
+         SET status = 'SUPERSEDED',
+             resolved_at = COALESCE(resolved_at, ?)
+         WHERE repair_request_id = ?
+           AND status = 'PENDING'
+           AND (trigger_date < ? OR reminder_phase != ?)`
+      ).run(now.iso, req.id, now.dateStr, phase);
+
+      const info = insertRepairNotif.run(
+        req.id,
+        req.matricule,
+        req.proprietaire,
+        req.conducteur,
+        req.telephone,
+        phase,
+        now.dateStr,
+        parsedTime.timeStr,
+        message,
+        now.iso
+      );
+
+      if (info.changes > 0) {
+        const notifRow = db
+          .prepare('SELECT * FROM repair_notifications WHERE id = ?')
+          .get(info.lastInsertRowid) as RepairNotificationRow;
+        created.push(notifRow);
+
+        db.prepare(
+          'UPDATE repair_requests SET last_reminded_date = ?, updated_at = ? WHERE id = ?'
+        ).run(now.dateStr, now.iso, req.id);
+
+        logRepairHistory(
+          req.id,
+          req.request_number,
+          req.matricule,
+          phase === 'ATTENTE_BC' ? 'RAPPEL_BC' : 'RAPPEL_WHATSAPP',
+          message,
+          {
+            notificationId: notifRow.id,
+            triggerDate: now.dateStr,
+            scheduledTime: parsedTime.timeStr,
+            phase,
+          }
+        );
+      }
+    }
+  });
+
+  runTx();
+
+  if (created.length > 0) {
+    broadcastEvent('repair_notifications_created', {
+      count: created.length,
+      notifications: created,
+      evaluatedAt: now,
+    });
+  }
+
+  return { created, evaluatedAt: now, reminderTime: parsedTime.timeStr };
+}
+
 let schedulerStarted = false;
 
 export function startScheduler(): void {
@@ -184,6 +306,19 @@ export function startScheduler(): void {
         evaluateReminders();
       } catch (err) {
         console.error('[Scheduler 09:00] Erreur:', err);
+      }
+    },
+    { timezone: 'Africa/Casablanca' }
+  );
+
+  // 10:30 Africa/Casablanca — Rappels quotidiens demandes de réparation / bon de commande
+  cron.schedule(
+    '30 10 * * *',
+    () => {
+      try {
+        evaluateRepairReminders();
+      } catch (err) {
+        console.error('[Scheduler 10:30 Réparations] Erreur:', err);
       }
     },
     { timezone: 'Africa/Casablanca' }
@@ -225,6 +360,11 @@ export function startScheduler(): void {
     } catch (err) {
       console.error('[Scheduler Sweep] Erreur:', err);
     }
+    try {
+      evaluateRepairReminders();
+    } catch (err) {
+      console.error('[Scheduler Repair Sweep] Erreur:', err);
+    }
   }, 60_000);
 
   // Vérification initiale au démarrage du serveur
@@ -233,6 +373,11 @@ export function startScheduler(): void {
       evaluateReminders();
     } catch (err) {
       console.error('[Scheduler Init] Erreur:', err);
+    }
+    try {
+      evaluateRepairReminders();
+    } catch (err) {
+      console.error('[Scheduler Repair Init] Erreur:', err);
     }
   }, 1500);
 }

@@ -1,12 +1,19 @@
 import {
   ArrowRight,
   CalendarCheck2,
-  FileSpreadsheet,
+  Download,
   MessageCircle,
   Plus,
   Volume2,
+  Wrench,
 } from 'lucide-react';
-import type { DashboardStats, FleetNotification, NavSection, Vehicle } from '../types';
+import type {
+  DashboardStats,
+  FleetNotification,
+  NavSection,
+  RepairStats,
+  Vehicle,
+} from '../types';
 import {
   formatDateFR,
   getStatusDotBgClass,
@@ -16,10 +23,13 @@ import {
 
 interface DashboardViewProps {
   stats: DashboardStats;
+  repairStats: RepairStats;
   vehicles: Vehicle[];
   pendingNotifications: FleetNotification[];
   onNavigate: (section: NavSection) => void;
   onAddVehicle: () => void;
+  onImportExcel: () => void;
+  onCreateRepair: () => void;
   onSelectVehicle: (id: number) => void;
   onOpenInspectionModal: (
     vehicle: Vehicle,
@@ -32,10 +42,13 @@ interface DashboardViewProps {
 
 export function DashboardView({
   stats,
+  repairStats,
   vehicles,
   pendingNotifications,
   onNavigate,
   onAddVehicle,
+  onImportExcel,
+  onCreateRepair,
   onSelectVehicle,
   onOpenInspectionModal,
   onNotificationWhatsAppClick,
@@ -123,10 +136,10 @@ export function DashboardView({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('import')}
+            onClick={onImportExcel}
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
-            <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+            <Download className="w-4 h-4 text-slate-600" />
             Importer Excel
           </button>
           <button
@@ -155,6 +168,77 @@ export function DashboardView({
             </div>
           </button>
         ))}
+      </section>
+
+      {/* Compact Repair & Maintenance Indicators */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Wrench className="w-4 h-4 text-slate-700" />
+            <h2 className="text-sm font-semibold text-slate-900">
+              Demandes de réparation et d’entretien
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onCreateRepair}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Nouvelle demande
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('repairs_active')}
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
+            >
+              Gérer les demandes
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              label: 'Demandes en attente (BC)',
+              value: repairStats.pendingBc,
+              color: 'text-amber-700',
+              target: 'repairs_active' as NavSection,
+            },
+            {
+              label: 'Bons de commande reçus',
+              value: repairStats.bcReceived,
+              color: 'text-blue-700',
+              target: 'repairs_active' as NavSection,
+            },
+            {
+              label: 'À transmettre aux conducteurs',
+              value: repairStats.toSendWhatsapp,
+              color: 'text-orange-700',
+              target: 'repairs_active' as NavSection,
+            },
+            {
+              label: 'Demandes clôturées',
+              value: repairStats.closed,
+              color: 'text-emerald-700',
+              target: 'repairs_history' as NavSection,
+            },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => onNavigate(item.target)}
+              className="text-left bg-slate-50 border border-slate-200 rounded-lg p-3.5 hover:border-slate-300 transition-colors"
+            >
+              <div className="text-xs text-slate-600">{item.label}</div>
+              <div className={`font-mono-tabular text-2xl font-bold mt-1 ${item.color}`}>
+                {item.value}
+              </div>
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Active notification requiring action (one at a time in strict chronological order) */}
@@ -318,9 +402,10 @@ export function DashboardView({
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => onNavigate('import')}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                onClick={onImportExcel}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
               >
+                <Download className="w-3.5 h-3.5 text-slate-600" />
                 Importer un fichier Excel
               </button>
               <button

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, CalendarCheck2, Menu, MessageCircle, Volume2, X } from 'lucide-react';
+import { BellRing, CalendarCheck2, Menu, MessageCircle, Volume2, Wrench, X } from 'lucide-react';
+import { ExcelImportModal } from './components/ExcelImportModal';
 import { InspectionUpdateModal, type ModalStep } from './components/InspectionUpdateModal';
+import { MrougeAvisModal } from './components/MrougeAvisModal';
+import { RepairDetailDrawer } from './components/RepairDetailDrawer';
+import { RepairWorkflowModal } from './components/RepairWorkflowModal';
 import { Sidebar } from './components/Sidebar';
 import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { DeleteConfirmModal, VehicleModal } from './components/VehicleModal';
@@ -10,14 +14,19 @@ import type {
   DashboardStats,
   FleetNotification,
   NavSection,
+  RepairNotification,
+  RepairRequest,
+  RepairStats,
   Vehicle,
 } from './types';
 import { playAlertChime, showDesktopNotification, unlockAudio } from './utils/audio';
 import { formatDateFR, getTriggerLabel } from './utils/format';
 import { DashboardView } from './views/DashboardView';
-import { ExcelImportView } from './views/ExcelImportView';
 import { HistoryView } from './views/HistoryView';
 import { PendingUpdatesView } from './views/PendingUpdatesView';
+import { RepairFormView } from './views/RepairFormView';
+import { RepairsActiveView } from './views/RepairsActiveView';
+import { RepairsHistoryView } from './views/RepairsHistoryView';
 import { SettingsView } from './views/SettingsView';
 import { UpcomingVisitsView } from './views/UpcomingVisitsView';
 import { VehiclesListView } from './views/VehiclesListView';
@@ -32,6 +41,16 @@ const DEFAULT_STATS: DashboardStats = {
   recentlyUpdated: 0,
 };
 
+const DEFAULT_REPAIR_STATS: RepairStats = {
+  total: 0,
+  pendingBc: 0,
+  bcReceived: 0,
+  toSendWhatsapp: 0,
+  oriented: 0,
+  closed: 0,
+  activeCount: 0,
+};
+
 const DEFAULT_SETTINGS: AppSettings = {
   timezone: 'Africa/Casablanca',
   default_country_code: '212',
@@ -39,6 +58,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   auto_backup_enabled: 'true',
   company_name: 'Parc Automobile',
   updated_badge_days: '7',
+  wafa_lld_emails: '[]',
+  chaabi_lld_emails: '[]',
+  chaabi_recipients_json: '{"to":[],"cc":[],"bcc":[]}',
+  wafa_recipients_json: '{"to":[],"cc":[],"bcc":[]}',
+  mrouge_recipients_json: '{"to":[],"cc":[],"bcc":[]}',
+  repair_reminder_time: '10:30',
+  repair_storage_subfolder: 'bons-commande',
+  app_public_url: '',
 };
 
 export default function App() {
@@ -56,9 +83,20 @@ export default function App() {
   // Audio unlock state when browser blocks autoplay before user interaction
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState(false);
   const [dismissedBanner, setDismissedBanner] = useState(false);
+  const [dismissedRepairBanner, setDismissedRepairBanner] = useState(false);
+
+  // Repair requests state
+  const [repairRequests, setRepairRequests] = useState<RepairRequest[]>([]);
+  const [repairStats, setRepairStats] = useState<RepairStats>(DEFAULT_REPAIR_STATS);
+  const [pendingRepairNotifications, setPendingRepairNotifications] = useState<RepairNotification[]>([]);
+  const [editingRepair, setEditingRepair] = useState<RepairRequest | null>(null);
+  const [detailRepairId, setDetailRepairId] = useState<number | null>(null);
+  const [avisModalRequest, setAvisModalRequest] = useState<RepairRequest | null>(null);
+  const [workflowModalRequest, setWorkflowModalRequest] = useState<RepairRequest | null>(null);
 
   // Modals & Drawers
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [deletingVehicle, setDeletingVehicle] = useState<Vehicle | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
@@ -110,6 +148,43 @@ export default function App() {
     }
   }, []);
 
+  const triggerSoundForUnplayedRepairs = useCallback(async (notifs: RepairNotification[]) => {
+    const unplayed = notifs.filter((n) => n.sound_played === 0);
+    if (unplayed.length === 0) return;
+    if (!soundEnabledRef.current) return;
+
+    const played = await playAlertChime(true);
+    if (played) {
+      setAudioNeedsUnlock(false);
+      await Promise.all(
+        unplayed.map((n) =>
+          fetch(`/api/repairs/notifications/${n.id}/action`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'sound_played' }),
+          }).catch(() => {})
+        )
+      );
+    } else {
+      setAudioNeedsUnlock(true);
+    }
+  }, []);
+
+  const fetchRepairs = useCallback(async () => {
+    try {
+      const res = await fetch('/api/repairs');
+      if (!res.ok) return;
+      const data = await res.json();
+      setRepairRequests(data.requests || []);
+      setRepairStats(data.stats || DEFAULT_REPAIR_STATS);
+      const pendingRepairs: RepairNotification[] = data.pendingNotifications || [];
+      setPendingRepairNotifications(pendingRepairs);
+      await triggerSoundForUnplayedRepairs(pendingRepairs);
+    } catch {
+      // ignore
+    }
+  }, [triggerSoundForUnplayedRepairs]);
+
   const fetchDashboard = useCallback(async (): Promise<FleetNotification[]> => {
     try {
       const res = await fetch('/api/dashboard');
@@ -123,6 +198,10 @@ export default function App() {
       const pending: FleetNotification[] = data.pendingNotifications || [];
       setPendingNotifications(pending);
       if (data.settings) setSettings(data.settings);
+      if (data.repairStats) setRepairStats(data.repairStats);
+      if (data.pendingRepairNotifications) {
+        setPendingRepairNotifications(data.pendingRepairNotifications);
+      }
       setHistoryRefreshKey((k) => k + 1);
       await triggerSoundForUnplayed(pending);
       return pending;
@@ -135,9 +214,10 @@ export default function App() {
 
   useEffect(() => {
     fetchDashboard();
-  }, [fetchDashboard]);
+    fetchRepairs();
+  }, [fetchDashboard, fetchRepairs]);
 
-  // Real-time Server-Sent Events subscription for 09:00 / 15:00 server scheduler triggers
+  // Real-time Server-Sent Events subscription for 09:00 / 10:30 / 15:00 server scheduler triggers
   useEffect(() => {
     const es = new EventSource('/api/events');
 
@@ -159,6 +239,28 @@ export default function App() {
       }
     });
 
+    es.addEventListener('repair_notifications_created', (event) => {
+      try {
+        const payload = JSON.parse((event as MessageEvent).data) as {
+          notifications?: RepairNotification[];
+        };
+        const createdList = payload.notifications || [];
+        if (createdList.length > 0) {
+          setDismissedRepairBanner(false);
+          for (const n of createdList) {
+            showDesktopNotification(`Réparation · ${n.matricule}`, n.message);
+          }
+          fetchRepairs();
+        }
+      } catch {
+        fetchRepairs();
+      }
+    });
+
+    es.addEventListener('repairs_updated', () => {
+      fetchRepairs();
+    });
+
     es.addEventListener('vehicle_updated', () => {
       fetchDashboard();
     });
@@ -170,7 +272,7 @@ export default function App() {
     return () => {
       es.close();
     };
-  }, [fetchDashboard]);
+  }, [fetchDashboard, fetchRepairs]);
 
   const handleUnlockAndTestSound = async () => {
     await unlockAudio();
@@ -178,6 +280,7 @@ export default function App() {
     if (ok) {
       setAudioNeedsUnlock(false);
       await triggerSoundForUnplayed(pendingNotifications);
+      await triggerSoundForUnplayedRepairs(pendingRepairNotifications);
     }
   };
 
@@ -250,6 +353,11 @@ export default function App() {
     await fetchDashboard();
   };
 
+  const handleRunRepairSchedulerNow = async () => {
+    await fetch('/api/repairs/scheduler/run', { method: 'POST' });
+    await fetchRepairs();
+  };
+
   const handleAnswerNonDirect = async (vehicle: Vehicle) => {
     const matchingNotif = pendingNotifications.find(
       (n) => n.vehicle_id === vehicle.id && n.trigger_type === 'J_PLUS_1'
@@ -271,16 +379,30 @@ export default function App() {
       upcoming: vehicles.filter((v) => v.daysRemaining >= 0 && v.daysRemaining <= 7).length,
       pendingUpdate: stats.pendingUpdate,
       unreadNotifications: pendingNotifications.length,
+      activeRepairs: repairStats.activeCount,
+      closedRepairs: repairStats.closed,
+      unreadRepairNotifications: pendingRepairNotifications.length,
     }),
-    [stats.total, stats.pendingUpdate, vehicles, pendingNotifications.length]
+    [
+      stats.total,
+      stats.pendingUpdate,
+      vehicles,
+      pendingNotifications.length,
+      repairStats.activeCount,
+      repairStats.closed,
+      pendingRepairNotifications.length,
+    ]
   );
 
   const topActiveNotification = pendingNotifications[0] ?? null;
+  const topRepairNotification = pendingRepairNotifications[0] ?? null;
 
   const sectionLabels: Record<NavSection, string> = {
     dashboard: 'Tableau de bord',
     vehicles: 'Liste des véhicules',
-    import: 'Importation Excel',
+    repairs: 'Demande de réparation / entretien',
+    repairs_active: 'Liste des demandes de réparation / entretien en cours',
+    repairs_history: 'Historique des demandes clôturées',
     upcoming: 'Visites à effectuer',
     pending: 'Véhicules en attente de mise à jour',
     history: 'Historique des notifications',
@@ -291,7 +413,12 @@ export default function App() {
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         activeSection={activeSection}
-        onSelect={setActiveSection}
+        onSelect={(section) => {
+          if (section === 'repairs') {
+            setEditingRepair(null);
+          }
+          setActiveSection(section);
+        }}
         counts={sidebarCounts}
         companyName={settings.company_name}
         mobileOpen={mobileMenuOpen}
@@ -452,6 +579,51 @@ export default function App() {
           </div>
         )}
 
+        {/* Persistent repair reminder banner if active 10:30 repair notification exists */}
+        {topRepairNotification && !dismissedRepairBanner && (
+          <div className="bg-blue-50 border-b border-blue-200 px-4 sm:px-8 py-3">
+            <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <Wrench className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-semibold text-blue-950">
+                    Suivi réparation ({topRepairNotification.scheduled_time}) ·{' '}
+                    <span className="font-mono-tabular">{topRepairNotification.matricule}</span>
+                    {pendingRepairNotifications.length > 1 && (
+                      <span className="font-normal text-blue-800">
+                        {' '}
+                        · 1 sur {pendingRepairNotifications.length} rappel(s) réparation
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-blue-950">{topRepairNotification.message}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSection('repairs_active');
+                    setDetailRepairId(topRepairNotification.repair_request_id);
+                  }}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
+                >
+                  Accéder à la demande
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedRepairBanner(true)}
+                  className="p-1.5 text-blue-700 hover:text-blue-950 rounded"
+                  aria-label="Masquer le rappel réparation"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Main Content Viewport */}
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
           {loading ? (
@@ -469,12 +641,21 @@ export default function App() {
               {activeSection === 'dashboard' && (
                 <DashboardView
                   stats={stats}
+                  repairStats={repairStats}
                   vehicles={vehicles}
                   pendingNotifications={pendingNotifications}
                   onNavigate={setActiveSection}
                   onAddVehicle={() => {
                     setEditingVehicle(null);
                     setVehicleModalOpen(true);
+                  }}
+                  onImportExcel={() => {
+                    setActiveSection('vehicles');
+                    setImportModalOpen(true);
+                  }}
+                  onCreateRepair={() => {
+                    setEditingRepair(null);
+                    setActiveSection('repairs');
                   }}
                   onSelectVehicle={(id) => setDetailVehicleId(id)}
                   onOpenInspectionModal={(v, n, step) =>
@@ -501,6 +682,7 @@ export default function App() {
                     setEditingVehicle(null);
                     setVehicleModalOpen(true);
                   }}
+                  onImportExcel={() => setImportModalOpen(true)}
                   onEdit={(v) => {
                     setEditingVehicle(v);
                     setVehicleModalOpen(true);
@@ -519,8 +701,38 @@ export default function App() {
                 />
               )}
 
-              {activeSection === 'import' && (
-                <ExcelImportView onImported={fetchDashboard} />
+              {activeSection === 'repairs' && (
+                <RepairFormView
+                  vehicles={vehicles}
+                  editingRequest={editingRepair}
+                  onRefreshRepairs={fetchRepairs}
+                  onOpenMrougeAvis={(req) => setAvisModalRequest(req)}
+                  onNavigateDashboard={() => setActiveSection('dashboard')}
+                  onNavigateActiveList={() => setActiveSection('repairs_active')}
+                  onOpenSettings={() => setActiveSection('settings')}
+                  onClearEditing={() => setEditingRepair(null)}
+                />
+              )}
+
+              {activeSection === 'repairs_active' && (
+                <RepairsActiveView
+                  requests={repairRequests}
+                  pendingNotifications={pendingRepairNotifications}
+                  onCreateNew={() => {
+                    setEditingRepair(null);
+                    setActiveSection('repairs');
+                  }}
+                  onCompleteProcedure={(req) => setWorkflowModalRequest(req)}
+                  onOpenDetail={(id) => setDetailRepairId(id)}
+                  onRefresh={fetchRepairs}
+                />
+              )}
+
+              {activeSection === 'repairs_history' && (
+                <RepairsHistoryView
+                  requests={repairRequests}
+                  onOpenDetail={(id) => setDetailRepairId(id)}
+                />
               )}
 
               {activeSection === 'upcoming' && (
@@ -583,9 +795,14 @@ export default function App() {
                 <SettingsView
                   settings={settings}
                   now={now}
-                  onSettingsUpdated={(updated) => setSettings(updated)}
+                  onSettingsUpdated={(updated) => {
+                    setSettings(updated);
+                    fetchRepairs();
+                  }}
+                  onCustomFieldsUpdated={fetchDashboard}
                   onTestSound={handleUnlockAndTestSound}
                   onRunSchedulerNow={handleRunSchedulerNow}
+                  onRunRepairSchedulerNow={handleRunRepairSchedulerNow}
                 />
               )}
             </>
@@ -599,6 +816,16 @@ export default function App() {
         vehicle={editingVehicle}
         onClose={() => setVehicleModalOpen(false)}
         onSaved={fetchDashboard}
+        onOpenSettings={() => {
+          setVehicleModalOpen(false);
+          setActiveSection('settings');
+        }}
+      />
+
+      <ExcelImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={fetchDashboard}
       />
 
       <DeleteConfirmModal
@@ -645,6 +872,41 @@ export default function App() {
             queueMode: false,
           });
         }}
+      />
+
+      <RepairDetailDrawer
+        repairId={detailRepairId}
+        onClose={() => setDetailRepairId(null)}
+        onEdit={(req) => {
+          setDetailRepairId(null);
+          setEditingRepair(req);
+          setActiveSection('repairs');
+        }}
+        onCompleteProcedure={(req) => setWorkflowModalRequest(req)}
+        onOpenMrougeAvis={(req) => setAvisModalRequest(req)}
+      />
+
+      <MrougeAvisModal
+        open={Boolean(avisModalRequest)}
+        request={avisModalRequest}
+        onClose={() => setAvisModalRequest(null)}
+        onUpdated={async (updated) => {
+          setAvisModalRequest(updated);
+          if (workflowModalRequest?.id === updated.id) {
+            setWorkflowModalRequest(updated);
+          }
+          await fetchRepairs();
+        }}
+      />
+
+      <RepairWorkflowModal
+        open={Boolean(workflowModalRequest)}
+        request={workflowModalRequest}
+        onClose={() => setWorkflowModalRequest(null)}
+        onRefresh={fetchRepairs}
+        onReturnToDashboard={() => setActiveSection('dashboard')}
+        onOpenMrougeAvis={(req) => setAvisModalRequest(req)}
+        onOpenSettings={() => setActiveSection('settings')}
       />
     </div>
   );

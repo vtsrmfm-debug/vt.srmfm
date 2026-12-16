@@ -1,4 +1,10 @@
-import type { TriggerType, Vehicle } from '../types';
+import type {
+  CustomFieldType,
+  RepairStatusCode,
+  TriggerType,
+  Vehicle,
+  VehicleCustomField,
+} from '../types';
 
 export function formatDateFR(ymd: string | null | undefined): string {
   if (!ymd) return '—';
@@ -81,4 +87,225 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} o`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} Mo`;
+}
+
+export function formatKilometrageFR(km: number | null | undefined): string {
+  if (km === null || km === undefined) return '—';
+  const num = Number(km);
+  if (!Number.isFinite(num)) return String(km);
+  return `${Math.round(num).toLocaleString('fr-FR')} km`;
+}
+
+export function parseEmailListClient(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v || '').trim()).filter(Boolean);
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed
+    .split(/[\s,;]+/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+export function parseRecipientConfigClient(
+  rawJson: string | undefined,
+  legacyRaw?: string
+): { to: string[]; cc: string[]; bcc: string[] } {
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        const to = Array.isArray(parsed.to) ? parsed.to.map(String).filter(Boolean) : [];
+        const cc = Array.isArray(parsed.cc) ? parsed.cc.map(String).filter(Boolean) : [];
+        const bcc = Array.isArray(parsed.bcc) ? parsed.bcc.map(String).filter(Boolean) : [];
+        if (to.length > 0 || cc.length > 0 || bcc.length > 0) {
+          return { to, cc, bcc };
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return {
+    to: parseEmailListClient(legacyRaw),
+    cc: [],
+    bcc: [],
+  };
+}
+
+export function isTireChangeInterventionClient(nature: string): boolean {
+  const norm = String(nature || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return norm === 'changement de pneus';
+}
+
+export function getRepairStatusBadgeClasses(status: RepairStatusCode): {
+  bg: string;
+  text: string;
+  dot: string;
+  label: string;
+} {
+  switch (status) {
+    case 'DEMANDE_ENREGISTREE':
+      return {
+        bg: 'bg-slate-100 border-slate-300',
+        text: 'text-slate-800',
+        dot: 'bg-slate-500',
+        label: 'Demande enregistrée',
+      };
+    case 'DEMANDE_TRANSMISE':
+      return {
+        bg: 'bg-blue-50 border-blue-200',
+        text: 'text-blue-800',
+        dot: 'bg-blue-600',
+        label: 'Demande transmise',
+      };
+    case 'EN_ATTENTE_BC':
+      return {
+        bg: 'bg-amber-50 border-amber-200',
+        text: 'text-amber-800',
+        dot: 'bg-amber-500',
+        label: 'En attente du bon de commande',
+      };
+    case 'RAPPEL_ENVOYE':
+      return {
+        bg: 'bg-amber-50 border-amber-300',
+        text: 'text-amber-900',
+        dot: 'bg-amber-600',
+        label: 'Rappel envoyé',
+      };
+    case 'BC_RECU':
+      return {
+        bg: 'bg-blue-50 border-blue-200',
+        text: 'text-blue-800',
+        dot: 'bg-blue-600',
+        label: 'Bon de commande reçu',
+      };
+    case 'CONDUCTEUR_A_INFORMER':
+    case 'WHATSAPP_A_ENVOYER':
+      return {
+        bg: 'bg-orange-50 border-orange-200',
+        text: 'text-orange-800',
+        dot: 'bg-orange-500',
+        label: 'Conducteur à informer',
+      };
+    case 'CONDUCTEUR_INFORME':
+    case 'ORIENTE_PRESTATAIRE':
+      return {
+        bg: 'bg-emerald-50 border-emerald-200',
+        text: 'text-emerald-800',
+        dot: 'bg-emerald-600',
+        label: 'Conducteur informé',
+      };
+    case 'PRESTATAIRE_RENSEIGNE':
+      return {
+        bg: 'bg-indigo-50 border-indigo-200',
+        text: 'text-indigo-800',
+        dot: 'bg-indigo-600',
+        label: 'Prestataire renseigné',
+      };
+    case 'DESCRIPTION_ENREGISTREE':
+      return {
+        bg: 'bg-sky-50 border-sky-200',
+        text: 'text-sky-800',
+        dot: 'bg-sky-600',
+        label: 'Description des interventions enregistrée',
+      };
+    case 'DEVIS_EN_COURS':
+      return {
+        bg: 'bg-violet-50 border-violet-200',
+        text: 'text-violet-800',
+        dot: 'bg-violet-600',
+        label: 'Devis en cours de remplissage',
+      };
+    case 'AVIS_ETABLI':
+      return {
+        bg: 'bg-blue-50 border-blue-200',
+        text: 'text-blue-800',
+        dot: 'bg-blue-600',
+        label: "Avis d'entretien établi",
+      };
+    case 'AVIS_TRANSMIS':
+      return {
+        bg: 'bg-indigo-50 border-indigo-200',
+        text: 'text-indigo-800',
+        dot: 'bg-indigo-600',
+        label: 'Avis transmis au service régional',
+      };
+    case 'EN_ATTENTE_OT':
+      return {
+        bg: 'bg-amber-50 border-amber-200',
+        text: 'text-amber-800',
+        dot: 'bg-amber-500',
+        label: "En attente de l'OT",
+      };
+    case 'OT_RECU':
+      return {
+        bg: 'bg-blue-50 border-blue-200',
+        text: 'text-blue-800',
+        dot: 'bg-blue-600',
+        label: 'OT reçu',
+      };
+    case 'REPARATION_EN_COURS':
+      return {
+        bg: 'bg-emerald-50 border-emerald-200',
+        text: 'text-emerald-800',
+        dot: 'bg-emerald-600',
+        label: 'Réparation en cours',
+      };
+    case 'CLOTUREE':
+      return {
+        bg: 'bg-slate-100 border-slate-200',
+        text: 'text-slate-700',
+        dot: 'bg-slate-500',
+        label: 'Procédure clôturée',
+      };
+  }
+}
+
+export function getCustomFieldTypeLabel(type: CustomFieldType): string {
+  switch (type) {
+    case 'text':
+      return 'Texte';
+    case 'number':
+      return 'Nombre';
+    case 'date':
+      return 'Date';
+    case 'phone':
+      return 'Téléphone';
+    case 'select':
+      return 'Liste déroulante';
+    case 'boolean':
+      return 'Oui / Non';
+  }
+}
+
+export function formatCustomFieldValue(field: VehicleCustomField): string {
+  const val = String(field.field_value ?? '').trim();
+  if (!val) return 'Non renseigné';
+  if (field.field_type === 'date') {
+    return formatDateFR(val);
+  }
+  if (field.field_type === 'number') {
+    const num = Number(val);
+    return Number.isFinite(num) ? num.toLocaleString('fr-FR') : val;
+  }
+  if (field.field_type === 'boolean') {
+    const lower = val.toLowerCase();
+    if (lower === 'true' || lower === 'oui' || lower === '1') return 'Oui';
+    if (lower === 'false' || lower === 'non' || lower === '0') return 'Non';
+  }
+  return val;
 }

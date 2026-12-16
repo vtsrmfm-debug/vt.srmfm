@@ -264,3 +264,237 @@ export function computeVehicleStatus(
     daysRemaining,
   };
 }
+
+export function formatKilometrage(km: number): string {
+  const num = Number(km);
+  if (!Number.isFinite(num)) return String(km);
+  return `${Math.round(num).toLocaleString('fr-FR')} km`;
+}
+
+export function isTireChangeIntervention(natureIntervention: string): boolean {
+  const norm = String(natureIntervention || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return norm === 'changement de pneus';
+}
+
+export function buildRepairOutlookSubject(matricule: string): string {
+  return `Demande de réparation/entretien concernant le véhicule ${matricule}`;
+}
+
+export function buildRepairReminderOutlookSubject(matricule: string): string {
+  return `Rappel - Demande de réparation/entretien concernant le véhicule ${matricule}`;
+}
+
+export function buildMrougeAvisOutlookSubject(matricule: string): string {
+  return `Avis d'entretien - Véhicule ${matricule}`;
+}
+
+export function buildRepairOutlookBody(params: {
+  matricule: string;
+  natureIntervention: string;
+  tireReference?: string;
+  kilometrage: number;
+  affectation: string;
+  conducteur: string;
+  telephone: string;
+  isReminder?: boolean;
+}): string {
+  const affectationLabel = params.affectation?.trim() || 'Non renseignée';
+  const lines = [
+    'Bonjour,',
+    '',
+    params.isReminder
+      ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${params.matricule}, pour laquelle nous restons dans l'attente du bon de commande.`
+      : `Nous avons l'honneur de vous demander de bien vouloir intervenir pour effectuer l'entretien/réparation du véhicule ${params.matricule}.`,
+    '',
+    `Entretien demandé : ${params.natureIntervention}`,
+  ];
+
+  if (
+    isTireChangeIntervention(params.natureIntervention) &&
+    params.tireReference?.trim()
+  ) {
+    lines.push('', `- Réf. : ${params.tireReference.trim()}`);
+  }
+
+  lines.push(
+    '',
+    `Kilométrage : ${formatKilometrage(params.kilometrage)}`,
+    '',
+    `Affectation du véhicule : ${affectationLabel}`,
+    '',
+    `Conducteur : ${params.conducteur}`,
+    '',
+    `N° TEL : ${params.telephone}`
+  );
+
+  return lines.join('\n');
+}
+
+export function buildMrougeAvisOutlookBody(params: {
+  matricule: string;
+  natureIntervention: string;
+  tireReference?: string;
+  kilometrage: number;
+  affectation: string;
+  conducteur: string;
+  telephone: string;
+}): string {
+  const affectationLabel = params.affectation?.trim() || 'Non renseignée';
+  const lines = [
+    'Bonjour,',
+    '',
+    `Veuillez trouver ci-joint l'avis d'entretien concernant le véhicule ${params.matricule} pour établissement de l'ordre de travaux (OT).`,
+    '',
+    `Entretien demandé : ${params.natureIntervention}`,
+  ];
+  if (
+    isTireChangeIntervention(params.natureIntervention) &&
+    params.tireReference?.trim()
+  ) {
+    lines.push(`- Réf. : ${params.tireReference.trim()}`);
+  }
+  lines.push(
+    `Kilométrage : ${formatKilometrage(params.kilometrage)}`,
+    `Affectation : ${affectationLabel}`,
+    `Conducteur : ${params.conducteur}`,
+    `N° TEL : ${params.telephone}`,
+    '',
+    'Cordialement.'
+  );
+  return lines.join('\n');
+}
+
+export function buildRepairMailtoUrl(params: {
+  recipients: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body: string;
+}): string {
+  const to = params.recipients.join(',');
+  const queryParts: string[] = [];
+  if (params.cc && params.cc.length > 0) {
+    queryParts.push(`cc=${encodeURIComponent(params.cc.join(','))}`);
+  }
+  if (params.bcc && params.bcc.length > 0) {
+    queryParts.push(`bcc=${encodeURIComponent(params.bcc.join(','))}`);
+  }
+  queryParts.push(`subject=${encodeURIComponent(params.subject)}`);
+  queryParts.push(
+    `body=${encodeURIComponent(params.body.replace(/\r?\n/g, '\r\n'))}`
+  );
+  return `mailto:${to}?${queryParts.join('&')}`;
+}
+
+export function buildOutlookWebComposeUrl(params: {
+  recipients: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body: string;
+}): string {
+  const query = new URLSearchParams();
+  if (params.recipients.length > 0) {
+    query.set('to', params.recipients.join(';'));
+  }
+  if (params.cc && params.cc.length > 0) {
+    query.set('cc', params.cc.join(';'));
+  }
+  if (params.bcc && params.bcc.length > 0) {
+    query.set('bcc', params.bcc.join(';'));
+  }
+  query.set('subject', params.subject);
+  query.set('body', params.body);
+  return `https://outlook.office.com/mail/deeplink/compose?${query.toString()}`;
+}
+
+export function buildRepairWhatsAppMessage(params: {
+  proprietaire?: string;
+  conducteur: string;
+  matricule: string;
+  natureIntervention: string;
+  kilometrage: number;
+  prestataire?: string;
+  downloadUrl?: string | null;
+}): string {
+  const owner = String(params.proprietaire || '').trim().toUpperCase();
+  const prestataire = String(params.prestataire || '').trim();
+
+  if (owner === 'WAFA LLD') {
+    const providerSegment = prestataire || 'concerné';
+    return [
+      'Bonjour,',
+      '',
+      `Nous vous informons que votre demande d'entretien pour le véhicule ${params.matricule} est acceptée.`,
+      '',
+      `Veuillez orienter le véhicule vers le prestataire : ${providerSegment} pour effectuer les réparations/entretiens demandés.`,
+      '',
+      'Cordialement.',
+    ].join('\n');
+  }
+
+  if (owner === 'CHAABI LLD' && !params.downloadUrl) {
+    return [
+      'Bonjour,',
+      '',
+      `Nous vous informons que votre demande d'entretien pour le véhicule ${params.matricule} est acceptée.`,
+      '',
+      'Veuillez orienter le véhicule vers le prestataire concerné pour effectuer les réparations/entretiens demandés.',
+      '',
+      'Cordialement.',
+    ].join('\n');
+  }
+
+  const lines = [
+    `Bonjour ${params.conducteur},`,
+    '',
+    `Votre véhicule ${params.matricule} doit être orienté vers le prestataire pour effectuer l'intervention suivante :`,
+    '',
+    `Entretien / réparation : ${params.natureIntervention}`,
+    '',
+    `Kilométrage : ${formatKilometrage(params.kilometrage)}`,
+  ];
+
+  if (params.downloadUrl && params.downloadUrl.trim()) {
+    lines.push(
+      '',
+      `Veuillez consulter et télécharger votre bon de commande via le lien suivant : ${params.downloadUrl.trim()}`
+    );
+  }
+
+  lines.push(
+    '',
+    "Merci de prendre les dispositions nécessaires pour présenter le véhicule au prestataire afin d'effectuer la réparation demandée."
+  );
+
+  return lines.join('\n');
+}
+
+export function parseTimeHHMM(
+  raw: string | undefined,
+  defaultHour = 10,
+  defaultMinute = 30
+): { hour: number; minute: number; timeStr: string } {
+  const match = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (match) {
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return {
+        hour: h,
+        minute: m,
+        timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      };
+    }
+  }
+  return {
+    hour: defaultHour,
+    minute: defaultMinute,
+    timeStr: `${String(defaultHour).padStart(2, '0')}:${String(defaultMinute).padStart(2, '0')}`,
+  };
+}
+

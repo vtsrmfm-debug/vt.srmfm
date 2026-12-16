@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import {
   Download,
   Eye,
+  FileSpreadsheet,
   MessageCircle,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { Vehicle } from '../types';
 import {
@@ -18,6 +20,7 @@ import {
 interface VehiclesListViewProps {
   vehicles: Vehicle[];
   onAdd: () => void;
+  onImportExcel: () => void;
   onEdit: (vehicle: Vehicle) => void;
   onDelete: (vehicle: Vehicle) => void;
   onSelectVehicle: (id: number) => void;
@@ -27,6 +30,7 @@ interface VehiclesListViewProps {
 export function VehiclesListView({
   vehicles,
   onAdd,
+  onImportExcel,
   onEdit,
   onDelete,
   onSelectVehicle,
@@ -84,12 +88,27 @@ export function VehiclesListView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href="/api/export-template"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+            Modèle Excel
+          </a>
+          <button
+            type="button"
+            onClick={onImportExcel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+          >
+            <Download className="w-4 h-4 text-slate-600" />
+            Importer Excel
+          </button>
           <a
             href="/api/export-excel"
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
-            <Download className="w-4 h-4 text-slate-500" />
+            <Upload className="w-4 h-4 text-slate-600" />
             Exporter en Excel
           </a>
           <button
@@ -182,6 +201,7 @@ export function VehiclesListView({
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                   <th className="py-3 px-4 whitespace-nowrap">Matricule</th>
                   <th className="py-3 px-4 whitespace-nowrap">Véhicule</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Propriétaire / Affectation</th>
                   <th className="py-3 px-4 whitespace-nowrap">Conducteur</th>
                   <th className="py-3 px-4 whitespace-nowrap">Téléphone</th>
                   <th className="py-3 px-4 whitespace-nowrap">Dernière visite</th>
@@ -203,6 +223,12 @@ export function VehiclesListView({
                       </button>
                     </td>
                     <td className="py-3 px-4 text-slate-700">{v.marque_modele}</td>
+                    <td className="py-3 px-4 text-xs text-slate-600">
+                      <div className="font-medium text-slate-800">{v.proprietaire || '—'}</div>
+                      {v.affectation && (
+                        <div className="text-slate-500 truncate max-w-[160px]">{v.affectation}</div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-slate-800 font-medium">{v.conducteur}</td>
                     <td className="py-3 px-4 font-mono-tabular text-slate-600 whitespace-nowrap">
                       {v.telephone}

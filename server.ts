@@ -4,13 +4,25 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import {
+  createCustomFieldDefinition,
   createDatabaseBackup,
   db,
+  deleteCustomFieldDefinition,
+  getAllCustomFieldDefinitions,
   getAllSettings,
   getBackupFilePath,
+  getCustomFieldCatalog,
+  getCustomFieldsForVehicle,
+  getCustomFieldsMapForAllVehicles,
   logHistory,
   type NotificationRow,
+  reorderCustomFieldDefinitions,
+  replaceVehicleCustomFields,
+  sanitizeCustomFieldsInput,
+  updateCustomFieldDefinition,
   updateSettings,
+  upsertVehicleCustomFieldsFromImport,
+  type VehicleCustomFieldDTO,
   type VehicleRow,
 } from './server/db.ts';
 import {
@@ -18,6 +30,7 @@ import {
   buildVehiclesExcelBuffer,
   parseVehiclesExcelBuffer,
 } from './server/excel.ts';
+import { getRepairDashboardSummary, registerRepairRoutes } from './server/repairs.ts';
 import {
   addSseClient,
   broadcastEvent,
@@ -41,7 +54,12 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-function enrichVehicle(v: VehicleRow, todayYMD: string, settings: Record<string, string>) {
+function enrichVehicle(
+  v: VehicleRow,
+  todayYMD: string,
+  settings: Record<string, string>,
+  customFields?: VehicleCustomFieldDTO[]
+) {
   const updatedBadgeDays = Number(settings.updated_badge_days || '7');
   const countryCode = settings.default_country_code || '212';
   const status = computeVehicleStatus(
@@ -66,6 +84,7 @@ function enrichVehicle(v: VehicleRow, todayYMD: string, settings: Record<string,
 
   return {
     ...v,
+    custom_fields: customFields ?? getCustomFieldsForVehicle(v.id),
     ...status,
     suggestedTrigger,
     whatsappMessage,
@@ -94,6 +113,7 @@ function enrichNotification(n: NotificationRow, settings: Record<string, string>
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
 
   // SSE endpoint for real-time server-triggered notifications
@@ -107,14 +127,17 @@ export function createApp() {
   });
 
   // Dashboard summary & full state bootstrap
-  app.get('/api/dashboard', (_req: Request, res: Response) => {
+  app.get('/api/dashboard', (req: Request, res: Response) => {
     const now = getCasablancaNow();
     const settings = getAllSettings();
     const rows = db
       .prepare('SELECT * FROM vehicles ORDER BY prochaine_visite ASC, matricule ASC')
       .all() as VehicleRow[];
 
-    const enriched = rows.map((v) => enrichVehicle(v, now.dateStr, settings));
+    const customFieldsMap = getCustomFieldsMapForAllVehicles();
+    const enriched = rows.map((v) =>
+      enrichVehicle(v, now.dateStr, settings, customFieldsMap.get(v.id) ?? [])
+    );
 
     const stats = {
       total: enriched.length,
@@ -140,13 +163,89 @@ export function createApp() {
         .all() as NotificationRow[]
     ).map((n) => enrichNotification(n, settings));
 
+    const repairSummary = getRepairDashboardSummary(settings, req);
+
     res.json({
       now,
       stats,
       vehicles: enriched,
       pendingNotifications,
       settings,
+      repairStats: repairSummary.repairStats,
+      pendingRepairNotifications: repairSummary.pendingRepairNotifications,
     });
+  });
+
+  // Global custom field definitions (shared across all vehicle forms & Settings)
+  app.get('/api/custom-field-definitions', (_req: Request, res: Response) => {
+    res.json({ definitions: getAllCustomFieldDefinitions() });
+  });
+
+  app.post('/api/custom-field-definitions', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const result = createCustomFieldDefinition({
+      field_name: String(body.field_name ?? ''),
+      field_type: body.field_type,
+      options: Array.isArray(body.options) ? body.options : [],
+    });
+    if (result.error) {
+      res.status(result.status ?? 400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      definition: result.definition,
+      definitions: getAllCustomFieldDefinitions(),
+    });
+  });
+
+  app.put('/api/custom-field-definitions/reorder', (req: Request, res: Response) => {
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.map((x: unknown) => Number(x))
+      : [];
+    const definitions = reorderCustomFieldDefinitions(ids);
+    res.json({ definitions });
+  });
+
+  app.put('/api/custom-field-definitions/:id', (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Identifiant de champ invalide.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const result = updateCustomFieldDefinition(id, {
+      field_name: String(body.field_name ?? ''),
+      field_type: body.field_type,
+      options: Array.isArray(body.options) ? body.options : [],
+    });
+    if (result.error) {
+      res.status(result.status ?? 400).json({ error: result.error });
+      return;
+    }
+    res.json({
+      definition: result.definition,
+      definitions: getAllCustomFieldDefinitions(),
+    });
+  });
+
+  app.delete('/api/custom-field-definitions/:id', (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Identifiant de champ invalide.' });
+      return;
+    }
+    const deleteValues = req.query.keepValues !== '1';
+    const result = deleteCustomFieldDefinition(id, deleteValues);
+    if (result.error) {
+      res.status(result.status ?? 400).json({ error: result.error });
+      return;
+    }
+    res.json({ deleted: true, definitions: getAllCustomFieldDefinitions() });
+  });
+
+  // Catalog of existing custom fields across the fleet (for reuse & consistency)
+  app.get('/api/vehicle-custom-field-catalog', (_req: Request, res: Response) => {
+    res.json({ fields: getCustomFieldCatalog() });
   });
 
   // List vehicles
@@ -156,10 +255,13 @@ export function createApp() {
     const rows = db
       .prepare('SELECT * FROM vehicles ORDER BY prochaine_visite ASC, matricule ASC')
       .all() as VehicleRow[];
+    const customFieldsMap = getCustomFieldsMapForAllVehicles();
 
     res.json({
       now,
-      vehicles: rows.map((v) => enrichVehicle(v, now.dateStr, settings)),
+      vehicles: rows.map((v) =>
+        enrichVehicle(v, now.dateStr, settings, customFieldsMap.get(v.id) ?? [])
+      ),
     });
   });
 
@@ -206,6 +308,8 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? '').trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? '').trim();
+    const proprietaire = String(body.proprietaire ?? '').trim().toUpperCase();
+    const affectation = String(body.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? '').trim();
     const telephone = String(body.telephone ?? '').trim();
     const derniereVisite = parseFlexibleDate(body.derniere_visite);
@@ -235,35 +339,58 @@ export function createApp() {
       return;
     }
 
+    const customFieldsParsed = sanitizeCustomFieldsInput(body.custom_fields);
+    if (customFieldsParsed.error) {
+      res.status(400).json({ error: customFieldsParsed.error });
+      return;
+    }
+
     const now = getCasablancaNow();
-    const info = db
-      .prepare(
-        `INSERT INTO vehicles (
-          matricule, marque_modele, conducteur, telephone,
-          derniere_visite, prochaine_visite, notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+    let vehicleId = 0;
+
+    const tx = db.transaction(() => {
+      const info = db
+        .prepare(
+          `INSERT INTO vehicles (
+            matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
+            derniere_visite, prochaine_visite, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          matricule,
+          marqueModele,
+          proprietaire,
+          affectation,
+          conducteur,
+          telephone,
+          derniereVisite,
+          prochaineVisite,
+          notes,
+          now.iso,
+          now.iso
+        );
+
+      vehicleId = Number(info.lastInsertRowid);
+      if (customFieldsParsed.fields.length > 0) {
+        replaceVehicleCustomFields(vehicleId, customFieldsParsed.fields, now.iso);
+      }
+
+      logHistory(
+        vehicleId,
         matricule,
-        marqueModele,
-        conducteur,
-        telephone,
-        derniereVisite,
-        prochaineVisite,
-        notes,
-        now.iso,
-        now.iso
+        'CREATION',
+        `Véhicule ${matricule} (${marqueModele}) ajouté manuellement — Conducteur : ${conducteur}`,
+        {
+          proprietaire,
+          affectation,
+          derniere_visite: derniereVisite,
+          prochaine_visite: prochaineVisite,
+          customFieldsCount: customFieldsParsed.fields.length,
+        }
       );
+    });
 
-    const vehicleId = Number(info.lastInsertRowid);
-    logHistory(
-      vehicleId,
-      matricule,
-      'CREATION',
-      `Véhicule ${matricule} (${marqueModele}) ajouté manuellement — Conducteur : ${conducteur}`,
-      { derniere_visite: derniereVisite, prochaine_visite: prochaineVisite }
-    );
-
+    tx();
     evaluateReminders();
 
     const created = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vehicleId) as VehicleRow;
@@ -290,6 +417,8 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? existing.matricule).trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? existing.marque_modele).trim();
+    const proprietaire = String(body.proprietaire ?? existing.proprietaire ?? '').trim().toUpperCase();
+    const affectation = String(body.affectation ?? existing.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? existing.conducteur).trim();
     const telephone = String(body.telephone ?? existing.telephone).trim();
     const derniereVisite = parseFlexibleDate(body.derniere_visite ?? existing.derniere_visite);
@@ -309,6 +438,15 @@ export function createApp() {
       return;
     }
 
+    const hasCustomFieldsPayload = body.custom_fields !== undefined;
+    const customFieldsParsed = hasCustomFieldsPayload
+      ? sanitizeCustomFieldsInput(body.custom_fields)
+      : { fields: [] };
+    if (customFieldsParsed.error) {
+      res.status(400).json({ error: customFieldsParsed.error });
+      return;
+    }
+
     const now = getCasablancaNow();
     const datesChanged =
       derniereVisite !== existing.derniere_visite ||
@@ -317,13 +455,16 @@ export function createApp() {
     const tx = db.transaction(() => {
       db.prepare(
         `UPDATE vehicles SET
-          matricule = ?, marque_modele = ?, conducteur = ?, telephone = ?,
+          matricule = ?, marque_modele = ?, proprietaire = ?, affectation = ?,
+          conducteur = ?, telephone = ?,
           derniere_visite = ?, prochaine_visite = ?,
           updated_dates_at = ?, last_relance_date = ?, notes = ?, updated_at = ?
          WHERE id = ?`
       ).run(
         matricule,
         marqueModele,
+        proprietaire,
+        affectation,
         conducteur,
         telephone,
         derniereVisite,
@@ -334,6 +475,10 @@ export function createApp() {
         now.iso,
         id
       );
+
+      if (hasCustomFieldsPayload) {
+        replaceVehicleCustomFields(id, customFieldsParsed.fields, now.iso);
+      }
 
       if (datesChanged) {
         db.prepare(
@@ -353,16 +498,23 @@ export function createApp() {
         {
           previous: {
             matricule: existing.matricule,
+            proprietaire: existing.proprietaire,
+            affectation: existing.affectation,
             conducteur: existing.conducteur,
             derniere_visite: existing.derniere_visite,
             prochaine_visite: existing.prochaine_visite,
           },
           next: {
             matricule,
+            proprietaire,
+            affectation,
             conducteur,
             derniere_visite: derniereVisite,
             prochaine_visite: prochaineVisite,
           },
+          ...(hasCustomFieldsPayload
+            ? { customFieldsCount: customFieldsParsed.fields.length }
+            : {}),
         }
       );
     });
@@ -567,7 +719,8 @@ export function createApp() {
     }
 
     const mode = req.query.mode === 'preview' ? 'preview' : 'commit';
-    const parsed = parseVehiclesExcelBuffer(req.file.buffer);
+    const customDefinitions = getAllCustomFieldDefinitions();
+    const parsed = parseVehiclesExcelBuffer(req.file.buffer, customDefinitions);
 
     if (mode === 'preview') {
       res.json(parsed);
@@ -589,13 +742,16 @@ export function createApp() {
     const findStmt = db.prepare('SELECT * FROM vehicles WHERE matricule = ?');
     const insertStmt = db.prepare(`
       INSERT INTO vehicles (
-        matricule, marque_modele, conducteur, telephone,
+        matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
         derniere_visite, prochaine_visite, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateStmt = db.prepare(`
       UPDATE vehicles SET
-        marque_modele = ?, conducteur = ?, telephone = ?,
+        marque_modele = ?,
+        proprietaire = CASE WHEN ? != '' THEN ? ELSE proprietaire END,
+        affectation = CASE WHEN ? != '' THEN ? ELSE affectation END,
+        conducteur = ?, telephone = ?,
         derniere_visite = ?, prochaine_visite = ?, updated_at = ?
       WHERE id = ?
     `);
@@ -606,12 +762,22 @@ export function createApp() {
         if (existing) {
           updateStmt.run(
             row.marque_modele,
+            row.proprietaire,
+            row.proprietaire,
+            row.affectation,
+            row.affectation,
             row.conducteur,
             row.telephone,
             row.derniere_visite,
             row.prochaine_visite,
             now.iso,
             existing.id
+          );
+          upsertVehicleCustomFieldsFromImport(
+            existing.id,
+            row.customFields,
+            customDefinitions,
+            now.iso
           );
           if (existing.prochaine_visite !== row.prochaine_visite) {
             db.prepare(
@@ -625,6 +791,8 @@ export function createApp() {
           const info = insertStmt.run(
             row.matricule,
             row.marque_modele,
+            row.proprietaire,
+            row.affectation,
             row.conducteur,
             row.telephone,
             row.derniere_visite,
@@ -632,14 +800,24 @@ export function createApp() {
             now.iso,
             now.iso
           );
+          const newVehicleId = Number(info.lastInsertRowid);
+          upsertVehicleCustomFieldsFromImport(
+            newVehicleId,
+            row.customFields,
+            customDefinitions,
+            now.iso
+          );
           logHistory(
-            Number(info.lastInsertRowid),
+            newVehicleId,
             row.matricule,
             'IMPORT_EXCEL',
             `Importation Excel : véhicule ${row.matricule} intégré (${row.conducteur})`,
             {
+              proprietaire: row.proprietaire,
+              affectation: row.affectation,
               derniere_visite: row.derniere_visite,
               prochaine_visite: row.prochaine_visite,
+              customFieldsCount: Object.keys(row.customFields).length,
             }
           );
           inserted++;
@@ -671,12 +849,16 @@ export function createApp() {
   app.get('/api/export-excel', (_req: Request, res: Response) => {
     const now = getCasablancaNow();
     const settings = getAllSettings();
+    const customDefinitions = getAllCustomFieldDefinitions();
+    const customFieldsMap = getCustomFieldsMapForAllVehicles();
     const rows = db
       .prepare('SELECT * FROM vehicles ORDER BY prochaine_visite ASC, matricule ASC')
       .all() as VehicleRow[];
 
-    const enriched = rows.map((v) => enrichVehicle(v, now.dateStr, settings));
-    const buffer = buildVehiclesExcelBuffer(enriched);
+    const enriched = rows.map((v) =>
+      enrichVehicle(v, now.dateStr, settings, customFieldsMap.get(v.id) ?? [])
+    );
+    const buffer = buildVehiclesExcelBuffer(enriched, customDefinitions);
 
     res.setHeader(
       'Content-Type',
@@ -691,7 +873,8 @@ export function createApp() {
 
   // Download Excel template
   app.get('/api/export-template', (_req: Request, res: Response) => {
-    const buffer = buildTemplateExcelBuffer();
+    const customDefinitions = getAllCustomFieldDefinitions();
+    const buffer = buildTemplateExcelBuffer(customDefinitions);
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -809,7 +992,23 @@ export function createApp() {
   });
 
   app.put('/api/settings', (req: Request, res: Response) => {
-    const updated = updateSettings(req.body ?? {});
+    const incoming = { ...(req.body ?? {}) } as Record<string, string>;
+    // Keep legacy email keys in sync with *_recipients_json.to
+    const syncToLegacy = (jsonKey: string, legacyKey: string) => {
+      if (incoming[jsonKey]) {
+        try {
+          const parsed = JSON.parse(incoming[jsonKey]);
+          if (parsed && Array.isArray(parsed.to)) {
+            incoming[legacyKey] = JSON.stringify(parsed.to);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    syncToLegacy('chaabi_recipients_json', 'chaabi_lld_emails');
+    syncToLegacy('wafa_recipients_json', 'wafa_lld_emails');
+    const updated = updateSettings(incoming);
     res.json({ settings: updated });
   });
 
@@ -839,6 +1038,9 @@ export function createApp() {
     }
     res.download(filePath);
   });
+
+  // Register Repair & Maintenance module routes
+  registerRepairRoutes(app);
 
   return app;
 }

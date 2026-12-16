@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { CalendarCheck2, MessageCircle, Pencil, X } from 'lucide-react';
 import type { FleetNotification, HistoryLog, Vehicle } from '../types';
 import {
+  formatCustomFieldValue,
   formatDateFR,
   formatDateTimeFR,
+  getCustomFieldTypeLabel,
   getStatusDotBgClass,
   getStatusTextClass,
   getTriggerLabel,
@@ -103,6 +105,18 @@ export function VehicleDetailDrawer({
 
                 <dl className="grid grid-cols-2 gap-4 text-sm">
                   <div>
+                    <dt className="text-xs text-slate-500">Propriétaire / Leasing</dt>
+                    <dd className="font-medium text-slate-900 mt-0.5">
+                      {vehicle.proprietaire || '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-slate-500">Affectation</dt>
+                    <dd className="font-medium text-slate-900 mt-0.5">
+                      {vehicle.affectation || '—'}
+                    </dd>
+                  </div>
+                  <div>
                     <dt className="text-xs text-slate-500">Conducteur</dt>
                     <dd className="font-medium text-slate-900 mt-0.5">{vehicle.conducteur}</dd>
                   </div>
@@ -159,6 +173,65 @@ export function VehicleDetailDrawer({
                     Modifier la fiche
                   </button>
                 </div>
+              </div>
+
+              {/* Dedicated Custom Fields Section */}
+              <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Informations supplémentaires ({vehicle.custom_fields?.length ?? 0})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(vehicle)}
+                    className="text-xs font-medium text-blue-700 hover:underline"
+                  >
+                    Compléter / Modifier
+                  </button>
+                </div>
+
+                {!vehicle.custom_fields || vehicle.custom_fields.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Aucune information supplémentaire renseignée pour ce véhicule. Cliquez sur « Modifier la fiche » pour remplir ou ajouter des champs personnalisés.
+                  </p>
+                ) : (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                    {vehicle.custom_fields.map((cf, index) => {
+                      const formatted = formatCustomFieldValue(cf);
+                      const isEmpty = !String(cf.field_value ?? '').trim();
+                      const isMono =
+                        cf.field_type === 'date' ||
+                        cf.field_type === 'number' ||
+                        cf.field_type === 'phone';
+                      return (
+                        <div
+                          key={cf.id ?? `${cf.field_key}-${index}`}
+                          className="p-2.5 bg-slate-50 border border-slate-200/80 rounded-lg"
+                        >
+                          <dt className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                            <span className="font-medium text-slate-700 truncate">
+                              {cf.field_name}
+                            </span>
+                            <span className="text-[11px] text-slate-400 shrink-0">
+                              {getCustomFieldTypeLabel(cf.field_type)}
+                            </span>
+                          </dt>
+                          <dd
+                            className={`mt-1 text-sm ${
+                              isEmpty
+                                ? 'text-slate-400 italic'
+                                : cf.field_type === 'boolean' && formatted === 'Oui'
+                                  ? 'font-semibold text-emerald-700'
+                                  : 'font-medium text-slate-900'
+                            } ${isMono && !isEmpty ? 'font-mono-tabular' : ''}`}
+                          >
+                            {formatted}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                )}
               </div>
 
               <div>
