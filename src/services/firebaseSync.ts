@@ -14,6 +14,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  applyRemoteCacheToStandalone,
+  getStandaloneSyncSnapshot,
+  isRunningStandalone,
+  setStandaloneMode,
+} from './standaloneApi';
 
 export type CustomFieldType = 'text' | 'number' | 'date' | 'phone' | 'select' | 'boolean';
 
@@ -605,6 +611,10 @@ export async function applyRemoteCacheToLocal(cache: RemoteCache): Promise<{
   changedRepairs: boolean;
   changedSettings: boolean;
 }> {
+  if (isRunningStandalone()) {
+    return applyRemoteCacheToStandalone(cache);
+  }
+
   const stripCreatedAt = <T extends { createdAt?: Timestamp | null }>(item: T) => {
     const { createdAt: _ignored, ...rest } = item;
     return rest;
@@ -630,6 +640,12 @@ export async function applyRemoteCacheToLocal(cache: RemoteCache): Promise<{
     if (res.ok) {
       return res.json();
     }
+    const contentType = res.headers.get('content-type') || '';
+    if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
+      setStandaloneMode(true);
+      return applyRemoteCacheToStandalone(cache);
+    }
+
     lastStatus = res.status;
     try {
       const text = await res.text();
@@ -663,11 +679,21 @@ export async function pushLocalSnapshotToFirestore(
 ): Promise<number> {
   if (!VALID_ID_RE.test(uid)) return 0;
 
-  const snapRes = await fetch('/api/sync/snapshot');
-  if (!snapRes.ok) {
-    throw new Error('Impossible de lire les données locales à synchroniser.');
+  let snapshot: SyncSnapshot;
+  if (isRunningStandalone()) {
+    snapshot = getStandaloneSyncSnapshot();
+  } else {
+    const snapRes = await fetch('/api/sync/snapshot');
+    const contentType = snapRes.headers.get('content-type') || '';
+    if ((snapRes.status === 404 || snapRes.status === 405) && !contentType.includes('application/json')) {
+      setStandaloneMode(true);
+      snapshot = getStandaloneSyncSnapshot();
+    } else if (!snapRes.ok) {
+      throw new Error(`Impossible de lire les données locales à synchroniser (HTTP ${snapRes.status}).`);
+    } else {
+      snapshot = (await snapRes.json()) as SyncSnapshot;
+    }
   }
-  const snapshot = (await snapRes.json()) as SyncSnapshot;
   let writeCount = 0;
 
   // 1. Custom Fields (create/update)

@@ -14,6 +14,7 @@ import {
   subscribeToRemoteCollections,
   type RemoteCache,
 } from '../services/firebaseSync';
+import { setStandaloneMutationHandler } from '../services/standaloneApi';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
 
@@ -150,6 +151,11 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       setLastSyncedAt(new Date().toISOString());
     });
   }, [enqueueSyncTask, notifyRemoteApplied]);
+
+  useEffect(() => {
+    setStandaloneMutationHandler(triggerPushSync);
+    return () => setStandaloneMutationHandler(null);
+  }, [triggerPushSync]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
