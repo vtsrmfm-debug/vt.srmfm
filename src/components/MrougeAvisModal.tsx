@@ -238,7 +238,7 @@ export function MrougeAvisModal({
             <div className="flex items-center gap-2">
               <FileText className="w-5 h-5 text-slate-800" />
               <h2 id="mrouge-avis-title" className="text-lg font-semibold text-slate-900">
-                Avis d’entretien M-ROUGE · {currentReq.matricule}
+                Avis d’entretien SRM-FM (M-rouge) · {currentReq.matricule}
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">

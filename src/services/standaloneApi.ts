@@ -64,7 +64,7 @@ const DEFAULT_VEHICLE_FORM_SCHEMA: Array<{
     field_key: '__sys_proprietaire',
     field_name: 'Prestataire',
     field_type: 'select',
-    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+    options: ['CHAABI LLD', 'WAFA LLD', 'SRM-FM (M-rouge)'],
   },
   { field_key: 'dt_deb_loc', field_name: 'Dt_Déb_Loc', field_type: 'date', options: [] },
   { field_key: 'd_fin_loc', field_name: 'D_Fin_Loc', field_type: 'date', options: [] },
@@ -182,13 +182,26 @@ function normalizeFieldKey(name: string): string {
   return ascii || 'champ_personnalise';
 }
 
-function normalizeOwner(raw: string | undefined): 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE' | '' {
-  const val = String(raw ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+function normalizeOwner(
+  raw: string | undefined
+): 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)' | '' {
+  const val = String(raw ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
   if (!val) return '';
   if (val.includes('CHAABI')) return 'CHAABI LLD';
   if (val.includes('WAFA')) return 'WAFA LLD';
-  if (val === 'M-ROUGE' || val === 'M ROUGE' || val === 'MROUGE' || val.includes('ROUGE')) {
-    return 'M-ROUGE';
+  if (
+    val === 'M-ROUGE' ||
+    val === 'M ROUGE' ||
+    val === 'MROUGE' ||
+    val.includes('ROUGE') ||
+    val.includes('SRM')
+  ) {
+    return 'SRM-FM (M-rouge)';
   }
   return '';
 }
@@ -264,6 +277,44 @@ function seedDefaultFormSchema(store: StandaloneStore, nowIso: string): boolean 
   return true;
 }
 
+function migrateSrmFmOwnerInStore(store: StandaloneStore, nowIso: string): boolean {
+  let dirty = false;
+  const target = 'SRM-FM (M-rouge)';
+  const propField = store.customFields.find((f) => f.fieldKey === '__sys_proprietaire');
+  if (propField && Array.isArray(propField.options)) {
+    const nextOpts = Array.from(
+      new Set(
+        propField.options.map((opt) => {
+          const u = String(opt || '').trim().toUpperCase();
+          return u.includes('ROUGE') || u.includes('SRM') ? target : opt;
+        })
+      )
+    );
+    if (JSON.stringify(nextOpts) !== JSON.stringify(propField.options)) {
+      propField.options = nextOpts;
+      propField.localUpdatedAt = nowIso;
+      dirty = true;
+    }
+  }
+  for (const v of store.vehicles) {
+    const u = String(v.proprietaire || '').trim().toUpperCase();
+    if ((u.includes('ROUGE') || u.includes('SRM')) && v.proprietaire !== target) {
+      v.proprietaire = target;
+      v.localUpdatedAt = nowIso;
+      dirty = true;
+    }
+  }
+  for (const rr of store.repairRequests) {
+    const u = String(rr.proprietaire || '').trim().toUpperCase();
+    if ((u.includes('ROUGE') || u.includes('SRM')) && rr.proprietaire !== target) {
+      rr.proprietaire = target;
+      rr.localUpdatedAt = nowIso;
+      dirty = true;
+    }
+  }
+  return dirty;
+}
+
 function loadStore(): StandaloneStore {
   const nowIso = getCasablancaNowClient().iso;
   try {
@@ -280,7 +331,9 @@ function loadStore(): StandaloneStore {
           settings: { ...defaultSettings(), ...(parsed.settings || {}) },
           deletions: parsed.deletions || { vehicles: [], customFields: [], repairRequests: [] },
         };
-        if (seedDefaultFormSchema(store, nowIso)) {
+        const seeded = seedDefaultFormSchema(store, nowIso);
+        const migrated = migrateSrmFmOwnerInStore(store, nowIso);
+        if (seeded || migrated) {
           saveStore(store);
         }
         return store;
@@ -495,7 +548,7 @@ function getRecipientsForOwner(owner: string, settings: SyncSettingsPayload): Re
   const norm = normalizeOwner(owner);
   if (norm === 'CHAABI LLD') return settings.chaabiRecipients || { to: [], cc: [], bcc: [] };
   if (norm === 'WAFA LLD') return settings.wafaRecipients || { to: [], cc: [], bcc: [] };
-  if (norm === 'M-ROUGE') return settings.mrougeRecipients || { to: [], cc: [], bcc: [] };
+  if (norm === 'SRM-FM (M-rouge)') return settings.mrougeRecipients || { to: [], cc: [], bcc: [] };
   return { to: [], cc: [], bcc: [] };
 }
 
@@ -526,7 +579,7 @@ function enrichRepairClient(
   const recCfg = getRecipientsForOwner(r.proprietaire, settings);
   const owner = normalizeOwner(r.proprietaire);
   const subject =
-    owner === 'M-ROUGE'
+    owner === 'SRM-FM (M-rouge)'
       ? `Avis d'entretien - Véhicule ${r.matricule}`
       : `Demande de réparation/entretien concernant le véhicule ${r.matricule}`;
   const reminderSubject = `Rappel - Demande de réparation/entretien concernant le véhicule ${r.matricule}`;
@@ -668,7 +721,7 @@ function buildRepairStats(requests: RepairRequest[]): RepairStats {
     activeCount: active.length,
     chaabiActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'CHAABI LLD').length,
     wafaActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'WAFA LLD').length,
-    mrougeActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'M-ROUGE').length,
+    mrougeActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'SRM-FM (M-rouge)').length,
   };
 }
 
@@ -784,6 +837,7 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
     }
   }
 
+  migrateSrmFmOwnerInStore(store, getCasablancaNowClient().iso);
   saveStore(store);
   return { changedVehicles, changedCustomFields, changedRepairs, changedSettings };
 }
@@ -1277,7 +1331,9 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       syncUid: crypto.randomUUID(),
       matricule,
       marqueModele: String(body.marque_modele ?? '').trim(),
-      proprietaire: String(body.proprietaire ?? '').trim().toUpperCase(),
+      proprietaire:
+        normalizeOwner(String(body.proprietaire ?? '')) ||
+        String(body.proprietaire ?? '').trim().toUpperCase(),
       affectation: String(body.affectation ?? '').trim(),
       conducteur: String(body.conducteur ?? '').trim(),
       telephone: String(body.telephone ?? '').trim(),
@@ -1316,7 +1372,8 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       const body = parseBody(init);
       veh.matricule = String(body.matricule ?? veh.matricule).trim().toUpperCase();
       veh.marqueModele = String(body.marque_modele ?? veh.marqueModele).trim();
-      veh.proprietaire = String(body.proprietaire ?? veh.proprietaire).trim().toUpperCase();
+      const rawProp = String(body.proprietaire ?? veh.proprietaire).trim();
+      veh.proprietaire = normalizeOwner(rawProp) || rawProp.toUpperCase();
       veh.affectation = String(body.affectation ?? veh.affectation).trim();
       veh.conducteur = String(body.conducteur ?? veh.conducteur).trim();
       veh.telephone = String(body.telephone ?? veh.telephone).trim();
@@ -1518,8 +1575,8 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     } else if (action === 'outlook-confirm') {
       rr.outlookSentConfirmed = 1;
       rr.outlookSentAt = now.iso;
-      rr.status = normalizeOwner(rr.proprietaire) === 'M-ROUGE' ? 'AVIS_TRANSMIS' : 'EN_ATTENTE_BC';
-      if (normalizeOwner(rr.proprietaire) === 'M-ROUGE') rr.avisSentAt = now.iso;
+      rr.status = normalizeOwner(rr.proprietaire) === 'SRM-FM (M-rouge)' ? 'AVIS_TRANSMIS' : 'EN_ATTENTE_BC';
+      if (normalizeOwner(rr.proprietaire) === 'SRM-FM (M-rouge)') rr.avisSentAt = now.iso;
     } else if (action === 'mark-bc-received') {
       rr.bcReceived = 1;
       rr.bcReceivedAt = now.iso;

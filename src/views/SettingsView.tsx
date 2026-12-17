@@ -236,7 +236,7 @@ function OwnerRecipientConfigCard({
   config,
   onChange,
 }: {
-  ownerLabel: 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE';
+  ownerLabel: 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)';
   subtitle: string;
   config: RepairRecipientConfig;
   onChange: (next: RepairRecipientConfig) => void;
@@ -874,7 +874,7 @@ export function SettingsView({
             Paramètres des destinataires – Demandes de réparation / entretien
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Configurez indépendamment les adresses e-mail (À, Cc, Cci) pour chaque circuit (CHAABI LLD, WAFA LLD, M-ROUGE). Lorsque vous cliquez sur « ENVOYER MESSAGE VIA OUTLOOK », l’application ouvre Outlook avec ces destinataires, l’objet et le message préremplis afin que vous vérifiiez et envoyiez le courriel vous-même.
+            Configurez indépendamment les adresses e-mail (À, Cc, Cci) pour chaque circuit (CHAABI LLD, WAFA LLD, SRM-FM (M-rouge)). Lorsque vous cliquez sur « ENVOYER MESSAGE VIA OUTLOOK », l’application ouvre Outlook avec ces destinataires, l’objet et le message préremplis afin que vous vérifiiez et envoyiez le courriel vous-même.
           </p>
         </div>
 
@@ -899,7 +899,7 @@ export function SettingsView({
 
           <OwnerRecipientConfigCard
             ownerLabel="WAFA LLD"
-            subtitle="Destinataires enregistrés pour le circuit WAFA LLD (indépendants de CHAABI LLD et M-ROUGE)"
+            subtitle="Destinataires enregistrés pour le circuit WAFA LLD (indépendants de CHAABI LLD et SRM-FM (M-rouge))"
             config={wafaRecipients}
             onChange={(next) => {
               setWafaRecipients(next);
@@ -915,7 +915,7 @@ export function SettingsView({
           />
 
           <OwnerRecipientConfigCard
-            ownerLabel="M-ROUGE"
+            ownerLabel="SRM-FM (M-rouge)"
             subtitle="Destinataires du service régional pour la transmission PDF de l’avis d’entretien et des 3 devis"
             config={mrougeRecipients}
             onChange={(next) => {

@@ -92,18 +92,26 @@ export const REPAIR_STATUS_LABELS: Record<RepairStatusCode, string> = {
   CLOTUREE: 'Procédure clôturée',
 };
 
-export type NormalizedOwner = 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE';
+export type NormalizedOwner = 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)';
 
 export function normalizeOwnerValue(raw: string | undefined): NormalizedOwner | '' {
   const val = String(raw ?? '')
     .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
     .replace(/\s+/g, ' ');
   if (!val) return '';
   if (val.includes('CHAABI')) return 'CHAABI LLD';
   if (val.includes('WAFA')) return 'WAFA LLD';
-  if (val === 'M-ROUGE' || val === 'M ROUGE' || val === 'MROUGE' || val.includes('ROUGE')) {
-    return 'M-ROUGE';
+  if (
+    val === 'M-ROUGE' ||
+    val === 'M ROUGE' ||
+    val === 'MROUGE' ||
+    val.includes('ROUGE') ||
+    val.includes('SRM')
+  ) {
+    return 'SRM-FM (M-rouge)';
   }
   return '';
 }
@@ -142,7 +150,7 @@ function buildOutlookContentForRequest(
   isReminder = false
 ): { subject: string; body: string } {
   const owner = normalizeOwnerValue(r.proprietaire) || r.proprietaire;
-  if (owner === 'M-ROUGE') {
+  if (owner === 'SRM-FM (M-rouge)') {
     return {
       subject: buildMrougeAvisOutlookSubject(r.matricule),
       body: buildMrougeAvisOutlookBody({
@@ -241,7 +249,7 @@ export function enrichRepairRequest(
   });
   const whatsappUrl = buildWhatsAppUrl(r.telephone, whatsappMessage, countryCode);
 
-  const isMrouge = normalizeOwnerValue(r.proprietaire) === 'M-ROUGE';
+  const isMrouge = normalizeOwnerValue(r.proprietaire) === 'SRM-FM (M-rouge)';
   const interventions = isMrouge ? getRepairInterventions(r.id) : [];
   const quotes = isMrouge ? getRepairQuotes(r.id) : [];
 
@@ -310,8 +318,9 @@ export function getRepairDashboardSummary(
       .length,
     wafaActive: activeRows.filter((r) => normalizeOwnerValue(r.proprietaire) === 'WAFA LLD')
       .length,
-    mrougeActive: activeRows.filter((r) => normalizeOwnerValue(r.proprietaire) === 'M-ROUGE')
-      .length,
+    mrougeActive: activeRows.filter(
+      (r) => normalizeOwnerValue(r.proprietaire) === 'SRM-FM (M-rouge)'
+    ).length,
   };
 
   const pendingRepairNotifications = db
@@ -558,7 +567,7 @@ export function registerRepairRoutes(app: Express): void {
     if (!proprietaire) {
       res.status(400).json({
         error:
-          'Le propriétaire du véhicule doit être CHAABI LLD, WAFA LLD ou M-ROUGE. Veuillez vérifier la fiche du véhicule.',
+          'Le propriétaire du véhicule doit être CHAABI LLD, WAFA LLD ou SRM-FM (M-rouge). Veuillez vérifier la fiche du véhicule.',
       });
       return;
     }
@@ -707,7 +716,7 @@ export function registerRepairRoutes(app: Express): void {
     }
     if (!proprietaire) {
       res.status(400).json({
-        error: 'Propriétaire invalide (CHAABI LLD, WAFA LLD ou M-ROUGE).',
+        error: 'Propriétaire invalide (CHAABI LLD, WAFA LLD ou SRM-FM (M-rouge)).',
       });
       return;
     }
@@ -898,7 +907,7 @@ export function registerRepairRoutes(app: Express): void {
     const { subject, body } = buildOutlookContentForRequest(existing, isReminder);
 
     let attachment: { filename: string; contentType: string; buffer: Buffer } | null = null;
-    if (owner === 'M-ROUGE') {
+    if (owner === 'SRM-FM (M-rouge)') {
       attachment = await resolveMrougeAttachment(existing, settings);
     }
 
@@ -913,7 +922,7 @@ export function registerRepairRoutes(app: Express): void {
 
     const fileLabel = isReminder
       ? `Rappel_${existing.matricule}_${existing.request_number}.eml`
-      : owner === 'M-ROUGE'
+      : owner === 'SRM-FM (M-rouge)'
         ? `Avis_Entretien_${existing.matricule}_${existing.request_number}.eml`
         : `Demande_${existing.matricule}_${existing.request_number}.eml`;
 
@@ -994,7 +1003,7 @@ export function registerRepairRoutes(app: Express): void {
         ? 'CLOTUREE'
         : isReminder
           ? 'RAPPEL_ENVOYE'
-          : owner === 'M-ROUGE'
+          : owner === 'SRM-FM (M-rouge)'
             ? 'EN_ATTENTE_OT'
             : 'EN_ATTENTE_BC';
 
@@ -1008,7 +1017,7 @@ export function registerRepairRoutes(app: Express): void {
            outlook_bcc = ?,
            reminder_count = CASE WHEN ? = 1 THEN reminder_count + 1 ELSE reminder_count END,
            last_reminder_sent_at = CASE WHEN ? = 1 THEN ? ELSE last_reminder_sent_at END,
-           avis_sent_at = CASE WHEN ? = 'M-ROUGE' AND ? = 0 THEN COALESCE(avis_sent_at, ?) ELSE avis_sent_at END,
+           avis_sent_at = CASE WHEN ? = 'SRM-FM (M-rouge)' AND ? = 0 THEN COALESCE(avis_sent_at, ?) ELSE avis_sent_at END,
            status = ?,
            updated_at = ?
        WHERE id = ?`
@@ -1248,9 +1257,9 @@ export function registerRepairRoutes(app: Express): void {
       res.status(404).json({ error: 'Demande introuvable.' });
       return;
     }
-    if (normalizeOwnerValue(existing.proprietaire) !== 'M-ROUGE') {
+    if (normalizeOwnerValue(existing.proprietaire) !== 'SRM-FM (M-rouge)') {
       res.status(400).json({
-        error: "La saisie d'avis d'entretien est réservée au circuit M-ROUGE.",
+        error: "La saisie d'avis d'entretien est réservée au circuit SRM-FM (M-rouge).",
       });
       return;
     }
@@ -1369,9 +1378,9 @@ export function registerRepairRoutes(app: Express): void {
       res.status(404).json({ error: 'Demande introuvable.' });
       return;
     }
-    if (normalizeOwnerValue(existing.proprietaire) !== 'M-ROUGE') {
+    if (normalizeOwnerValue(existing.proprietaire) !== 'SRM-FM (M-rouge)') {
       res.status(400).json({
-        error: 'Les devis comparatifs sont réservés au circuit M-ROUGE.',
+        error: 'Les devis comparatifs sont réservés au circuit SRM-FM (M-rouge).',
       });
       return;
     }
@@ -1506,8 +1515,8 @@ export function registerRepairRoutes(app: Express): void {
       res.status(404).json({ error: 'Demande introuvable.' });
       return;
     }
-    if (normalizeOwnerValue(existing.proprietaire) !== 'M-ROUGE') {
-      res.status(400).json({ error: "L'avis d'entretien PDF concerne uniquement M-ROUGE." });
+    if (normalizeOwnerValue(existing.proprietaire) !== 'SRM-FM (M-rouge)') {
+      res.status(400).json({ error: "L'avis d'entretien PDF concerne uniquement SRM-FM (M-rouge)." });
       return;
     }
 

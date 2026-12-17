@@ -58,7 +58,7 @@ const FALLBACK_FIELDS: VehicleFormField[] = [
     field_key: '__sys_proprietaire',
     field_name: 'Prestataire',
     field_type: 'select',
-    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+    options: ['CHAABI LLD', 'WAFA LLD', 'SRM-FM (M-rouge)'],
     sort_order: 2,
     is_system: true,
     system_field: 'proprietaire',

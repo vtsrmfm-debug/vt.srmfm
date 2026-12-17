@@ -5,7 +5,10 @@ import {
   formatDateTimeFR,
   formatKilometrageFR,
   getRepairStatusBadgeClasses,
+  isSrmFmOwner,
   isTireChangeInterventionClient,
+  normalizeOwnerLabel,
+  SRM_FM_OWNER_LABEL,
 } from '../utils/format';
 
 interface RepairsHistoryViewProps {
@@ -18,7 +21,9 @@ export function RepairsHistoryView({
   onOpenDetail,
 }: RepairsHistoryViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [ownerFilter, setOwnerFilter] = useState<'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'>('ALL');
+  const [ownerFilter, setOwnerFilter] = useState<
+    'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)'
+  >('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -30,7 +35,7 @@ export function RepairsHistoryView({
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return closedRequests.filter((r) => {
-      if (ownerFilter !== 'ALL' && r.proprietaire.toUpperCase() !== ownerFilter) {
+      if (ownerFilter !== 'ALL' && normalizeOwnerLabel(r.proprietaire) !== ownerFilter) {
         return false;
       }
       if (q) {
@@ -83,7 +88,7 @@ export function RepairsHistoryView({
           value={ownerFilter}
           onChange={(e) =>
             setOwnerFilter(
-              e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'
+              e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)'
             )
           }
           className="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg bg-slate-50/70 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -91,7 +96,7 @@ export function RepairsHistoryView({
           <option value="ALL">Tous les propriétaires</option>
           <option value="CHAABI LLD">CHAABI LLD</option>
           <option value="WAFA LLD">WAFA LLD</option>
-          <option value="M-ROUGE">M-ROUGE</option>
+          <option value={SRM_FM_OWNER_LABEL}>{SRM_FM_OWNER_LABEL}</option>
         </select>
 
         <div className="flex items-center gap-2">
@@ -144,7 +149,7 @@ export function RepairsHistoryView({
                   const showTireRef =
                     isTireChangeInterventionClient(r.nature_intervention) &&
                     Boolean(r.tire_reference?.trim());
-                  const isMrouge = r.proprietaire.toUpperCase() === 'M-ROUGE';
+                  const isMrouge = isSrmFmOwner(r.proprietaire);
 
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/80">

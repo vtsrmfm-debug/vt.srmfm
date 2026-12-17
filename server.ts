@@ -38,7 +38,11 @@ import {
   buildVehiclesExcelBuffer,
   parseVehiclesExcelBuffer,
 } from './server/excel.ts';
-import { getRepairDashboardSummary, registerRepairRoutes } from './server/repairs.ts';
+import {
+  getRepairDashboardSummary,
+  normalizeOwnerValue,
+  registerRepairRoutes,
+} from './server/repairs.ts';
 import {
   addSseClient,
   broadcastEvent,
@@ -425,7 +429,8 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? '').trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? '').trim();
-    const proprietaire = String(body.proprietaire ?? '').trim().toUpperCase();
+    const rawProprietaire = String(body.proprietaire ?? '').trim();
+    const proprietaire = normalizeOwnerValue(rawProprietaire) || rawProprietaire.toUpperCase();
     const affectation = String(body.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? '').trim();
     const telephone = String(body.telephone ?? '').trim();
@@ -540,7 +545,8 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? existing.matricule).trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? existing.marque_modele).trim();
-    const proprietaire = String(body.proprietaire ?? existing.proprietaire ?? '').trim().toUpperCase();
+    const rawProprietaire = String(body.proprietaire ?? existing.proprietaire ?? '').trim();
+    const proprietaire = normalizeOwnerValue(rawProprietaire) || rawProprietaire.toUpperCase();
     const affectation = String(body.affectation ?? existing.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? existing.conducteur).trim();
     const telephone = String(body.telephone ?? existing.telephone).trim();

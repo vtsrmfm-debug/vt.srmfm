@@ -847,13 +847,13 @@ export function getRepairRecipientsByOwner(
   settings: Record<string, string>
 ): RepairRecipientConfig {
   const norm = proprietaire.trim().toUpperCase();
-  if (norm === 'CHAABI LLD') {
+  if (norm.includes('CHAABI')) {
     return parseRecipientConfig(settings.chaabi_recipients_json, settings.chaabi_lld_emails);
   }
-  if (norm === 'WAFA LLD') {
+  if (norm.includes('WAFA')) {
     return parseRecipientConfig(settings.wafa_recipients_json, settings.wafa_lld_emails);
   }
-  if (norm === 'M-ROUGE') {
+  if (norm.includes('ROUGE') || norm.includes('SRM')) {
     return parseRecipientConfig(settings.mrouge_recipients_json);
   }
   return { to: [], cc: [], bcc: [] };
@@ -1031,7 +1031,7 @@ export const DEFAULT_VEHICLE_FORM_SCHEMA: DefaultVehicleFormSchemaItem[] = [
     field_key: '__sys_proprietaire',
     field_name: 'Prestataire',
     field_type: 'select',
-    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+    options: ['CHAABI LLD', 'WAFA LLD', 'SRM-FM (M-rouge)'],
   },
   { field_key: 'dt_deb_loc', field_name: 'Dt_Déb_Loc', field_type: 'date', options: [] },
   { field_key: 'd_fin_loc', field_name: 'D_Fin_Loc', field_type: 'date', options: [] },
@@ -1218,6 +1218,64 @@ export function ensureDefaultVehicleFormSchema(): void {
 }
 
 ensureDefaultVehicleFormSchema();
+
+export function migrateSrmFmMrougeOwner(): void {
+  if (getSyncMeta('srm_fm_mrouge_migrated_v1') === '1') {
+    return;
+  }
+  const now = getCasablancaNow().iso;
+  const targetLabel = 'SRM-FM (M-rouge)';
+  const tx = db.transaction(() => {
+    const propDef = db
+      .prepare('SELECT id, options_json FROM custom_field_definitions WHERE field_key = ?')
+      .get('__sys_proprietaire') as { id: number; options_json: string } | undefined;
+    if (propDef) {
+      const currentOpts = parseOptionsJson(propDef.options_json);
+      const nextOpts = Array.from(
+        new Set(
+          currentOpts.map((opt) => {
+            const upper = opt.trim().toUpperCase();
+            return upper.includes('ROUGE') || upper.includes('SRM') ? targetLabel : opt;
+          })
+        )
+      );
+      if (nextOpts.length === 0) {
+        nextOpts.push('CHAABI LLD', 'WAFA LLD', targetLabel);
+      }
+      db.prepare('UPDATE custom_field_definitions SET options_json = ?, updated_at = ? WHERE id = ?').run(
+        JSON.stringify(nextOpts),
+        now,
+        propDef.id
+      );
+    }
+
+    db.prepare(
+      `UPDATE vehicles
+       SET proprietaire = ?, updated_at = ?
+       WHERE (UPPER(TRIM(proprietaire)) LIKE '%ROUGE%' OR UPPER(TRIM(proprietaire)) LIKE '%SRM%')
+         AND proprietaire != ?`
+    ).run(targetLabel, now, targetLabel);
+
+    db.prepare(
+      `UPDATE repair_requests
+       SET proprietaire = ?, updated_at = ?
+       WHERE (UPPER(TRIM(proprietaire)) LIKE '%ROUGE%' OR UPPER(TRIM(proprietaire)) LIKE '%SRM%')
+         AND proprietaire != ?`
+    ).run(targetLabel, now, targetLabel);
+
+    db.prepare(
+      `UPDATE repair_notifications
+       SET proprietaire = ?
+       WHERE (UPPER(TRIM(proprietaire)) LIKE '%ROUGE%' OR UPPER(TRIM(proprietaire)) LIKE '%SRM%')
+         AND proprietaire != ?`
+    ).run(targetLabel, targetLabel);
+
+    setSyncMeta('srm_fm_mrouge_migrated_v1', '1');
+  });
+  tx();
+}
+
+migrateSrmFmMrougeOwner();
 
 export function getAllCustomFieldDefinitions(): CustomFieldDefinitionDTO[] {
   const rows = db

@@ -333,3 +333,24 @@ export async function downloadExcelEndpoint(
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
+export const SRM_FM_OWNER_LABEL = 'SRM-FM (M-rouge)';
+
+export type CanonicalOwner = 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)';
+
+export function normalizeOwnerLabel(raw: string | undefined | null): CanonicalOwner | '' {
+  const val = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+  if (!val) return '';
+  if (val.includes('CHAABI')) return 'CHAABI LLD';
+  if (val.includes('WAFA')) return 'WAFA LLD';
+  if (val.includes('ROUGE') || val.includes('SRM')) return SRM_FM_OWNER_LABEL;
+  return '';
+}
+
+export function isSrmFmOwner(raw: string | undefined | null): boolean {
+  return normalizeOwnerLabel(raw) === SRM_FM_OWNER_LABEL;
+}
+
+

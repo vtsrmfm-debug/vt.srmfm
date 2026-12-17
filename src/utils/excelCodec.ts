@@ -40,7 +40,7 @@ export const DEFAULT_VEHICLE_FORM_SCHEMA: Array<{
     field_key: '__sys_proprietaire',
     field_name: 'Prestataire',
     field_type: 'select',
-    options: ['CHAABI LLD', 'WAFA LLD', 'M-ROUGE'],
+    options: ['CHAABI LLD', 'WAFA LLD', 'SRM-FM (M-rouge)'],
   },
   { field_key: 'dt_deb_loc', field_name: 'Dt_Déb_Loc', field_type: 'date', options: [] },
   { field_key: 'd_fin_loc', field_name: 'D_Fin_Loc', field_type: 'date', options: [] },
@@ -303,7 +303,7 @@ function normalizeProprietaire(raw: unknown): string {
   if (!val) return '';
   if (val.includes('WAFA')) return 'WAFA LLD';
   if (val.includes('CHAABI')) return 'CHAABI LLD';
-  if (val.includes('ROUGE')) return 'M-ROUGE';
+  if (val.includes('ROUGE') || val.includes('SRM')) return 'SRM-FM (M-rouge)';
   return String(raw ?? '').trim();
 }
 

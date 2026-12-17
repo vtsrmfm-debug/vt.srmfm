@@ -418,9 +418,21 @@ export function applyRemoteSync(payload: {
 
       const fieldName = String(cf.fieldName || fieldKey).trim() || fieldKey;
       const fieldType = cf.fieldType || 'text';
-      const optionsJson = JSON.stringify(
-        Array.isArray(cf.options) ? cf.options.map((x) => String(x ?? '').trim()).filter(Boolean) : []
-      );
+      const rawOptions = Array.isArray(cf.options)
+        ? cf.options.map((x) => String(x ?? '').trim()).filter(Boolean)
+        : [];
+      const normalizedOptions =
+        fieldKey === '__sys_proprietaire'
+          ? Array.from(
+              new Set(
+                rawOptions.map((opt) => {
+                  const u = opt.toUpperCase();
+                  return u.includes('ROUGE') || u.includes('SRM') ? 'SRM-FM (M-rouge)' : opt;
+                })
+              )
+            )
+          : rawOptions;
+      const optionsJson = JSON.stringify(normalizedOptions);
       const sortOrder = Number.isFinite(Number(cf.sortOrder)) ? Number(cf.sortOrder) : 0;
 
       if (!existingDef) {
@@ -513,7 +525,12 @@ export function applyRemoteSync(payload: {
       });
 
       const marqueModele = String(rv.marqueModele ?? '');
-      const proprietaire = String(rv.proprietaire ?? '');
+      const rawProp = String(rv.proprietaire ?? '').trim();
+      const rawPropUpper = rawProp.toUpperCase();
+      const proprietaire =
+        rawPropUpper.includes('ROUGE') || rawPropUpper.includes('SRM')
+          ? 'SRM-FM (M-rouge)'
+          : rawProp;
       const affectation = String(rv.affectation ?? '');
       const conducteur = String(rv.conducteur ?? '');
       const telephone = String(rv.telephone ?? '');
@@ -696,22 +713,25 @@ export function applyRemoteSync(payload: {
 
       const ownerNorm = String(rr.proprietaire || '').trim().toUpperCase();
       const recConfig =
-        ownerNorm === 'CHAABI LLD'
+        ownerNorm.includes('CHAABI')
           ? parseRecipientConfig(
               currentSettings.chaabi_recipients_json,
               currentSettings.chaabi_lld_emails
             )
-          : ownerNorm === 'WAFA LLD'
+          : ownerNorm.includes('WAFA')
             ? parseRecipientConfig(
                 currentSettings.wafa_recipients_json,
                 currentSettings.wafa_lld_emails
               )
-            : ownerNorm === 'M-ROUGE'
+            : ownerNorm.includes('ROUGE') || ownerNorm.includes('SRM')
               ? parseRecipientConfig(currentSettings.mrouge_recipients_json)
               : { to: [], cc: [], bcc: [] };
 
       const marqueModele = String(rr.marqueModele ?? '');
-      const proprietaire = String(rr.proprietaire ?? '');
+      const proprietaire =
+        ownerNorm.includes('ROUGE') || ownerNorm.includes('SRM')
+          ? 'SRM-FM (M-rouge)'
+          : String(rr.proprietaire ?? '');
       const affectation = String(rr.affectation ?? '');
       const conducteur = String(rr.conducteur ?? '');
       const telephone = String(rr.telephone ?? '');

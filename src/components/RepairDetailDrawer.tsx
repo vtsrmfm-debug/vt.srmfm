@@ -14,6 +14,7 @@ import {
   formatDateTimeFR,
   formatKilometrageFR,
   getRepairStatusBadgeClasses,
+  isSrmFmOwner,
   isTireChangeInterventionClient,
 } from '../utils/format';
 
@@ -76,7 +77,7 @@ export function RepairDetailDrawer({
     request &&
     isTireChangeInterventionClient(request.nature_intervention) &&
     Boolean(request.tire_reference?.trim());
-  const isMrouge = request?.proprietaire.toUpperCase() === 'M-ROUGE';
+  const isMrouge = isSrmFmOwner(request?.proprietaire);
 
   return (
     <div
