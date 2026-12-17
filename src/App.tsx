@@ -23,6 +23,7 @@ import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { DeleteConfirmModal, VehicleModal } from './components/VehicleModal';
 import { useFirebase } from './contexts/FirebaseContext';
 import { firebaseConfig } from './firebase';
+import { isRunningStandalone } from './services/standaloneApi';
 import type {
   AppSettings,
   CasablancaTime,
@@ -265,6 +266,8 @@ export default function App() {
 
   useEffect(() => {
     return onRemoteDataApplied(() => {
+      setDismissedBanner(false);
+      setDismissedRepairBanner(false);
       void fetchDashboard();
       void fetchRepairs();
       void fetchFormFields();
@@ -352,6 +355,44 @@ export default function App() {
       es.close();
     };
   }, [fetchDashboard, fetchRepairs, fetchFormFields, triggerPushSync]);
+
+  // Client-side 60s scheduler sweep when running in Vercel/Standalone mode (no Node/SSE backend)
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (!isRunningStandalone()) return;
+      try {
+        const [vehRes, repRes] = await Promise.all([
+          fetch('/api/scheduler/run', { method: 'POST' }),
+          fetch('/api/repairs/scheduler/run', { method: 'POST' }),
+        ]);
+        if (vehRes.ok) {
+          const vehData = (await vehRes.json()) as { created?: FleetNotification[] };
+          const created = vehData.created || [];
+          if (created.length > 0) {
+            setDismissedBanner(false);
+            for (const n of created) {
+              showDesktopNotification(`Visite technique · ${n.matricule}`, n.motif);
+            }
+            void fetchDashboard();
+          }
+        }
+        if (repRes.ok) {
+          const repData = (await repRes.json()) as { created?: RepairNotification[] };
+          const created = repData.created || [];
+          if (created.length > 0) {
+            setDismissedRepairBanner(false);
+            for (const n of created) {
+              showDesktopNotification(`Réparation · ${n.matricule}`, n.message);
+            }
+            void fetchRepairs();
+          }
+        }
+      } catch {
+        // ignore standalone sweep errors
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [fetchDashboard, fetchRepairs]);
 
   const handleUnlockAndTestSound = async () => {
     await unlockAudio();

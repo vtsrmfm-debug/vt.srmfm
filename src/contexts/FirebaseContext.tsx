@@ -197,6 +197,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
               setSyncError(null);
               const applied = await applyRemoteCacheToLocal(cacheRef.current);
               if (
+                initialSettled ||
                 applied.changedVehicles ||
                 applied.changedCustomFields ||
                 applied.changedRepairs ||

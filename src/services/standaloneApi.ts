@@ -3,14 +3,18 @@ import type {
   CasablancaTime,
   CustomFieldDefinition,
   CustomFieldType,
+  FleetNotification,
   HiddenSystemField,
+  HistoryLog,
   RepairInterventionItem,
+  RepairNotification,
   RepairQuote,
   RepairRecipientConfig,
   RepairRequest,
   RepairStats,
   RepairStatusCode,
   SystemVehicleFieldName,
+  TriggerType,
   Vehicle,
   VehicleCustomField,
   VehicleFormField,
@@ -76,12 +80,27 @@ const DEFAULT_VEHICLE_FORM_SCHEMA: Array<{
   { field_key: '__sys_notes', field_name: 'Observations', field_type: 'text', options: [] },
 ];
 
+interface StandaloneRepairHistoryLog {
+  id: number;
+  repair_request_id: number;
+  request_number: string;
+  matricule: string;
+  event_type: string;
+  description: string;
+  details_json: string | null;
+  created_at: string;
+}
+
 interface StandaloneStore {
   nextId: number;
   schemaSeeded?: boolean;
   vehicles: Array<SyncVehiclePayload & { id: number }>;
   customFields: Array<SyncCustomFieldPayload & { id: number }>;
   repairRequests: Array<SyncRepairRequestPayload & { id: number }>;
+  notifications: FleetNotification[];
+  repairNotifications: RepairNotification[];
+  historyLogs: HistoryLog[];
+  repairHistoryLogs: StandaloneRepairHistoryLog[];
   settings: SyncSettingsPayload;
   deletions: SyncSnapshot['deletions'];
 }
@@ -234,6 +253,379 @@ function defaultSettings(): SyncSettingsPayload {
   };
 }
 
+function parseTimeHHMMClient(
+  raw: string | undefined,
+  defaultHour = 10,
+  defaultMinute = 30
+): { hour: number; minute: number; timeStr: string } {
+  const match = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (match) {
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return {
+        hour: h,
+        minute: m,
+        timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      };
+    }
+  }
+  return {
+    hour: defaultHour,
+    minute: defaultMinute,
+    timeStr: `${String(defaultHour).padStart(2, '0')}:${String(defaultMinute).padStart(2, '0')}`,
+  };
+}
+
+function buildReminderWhatsAppMessageClient(
+  triggerType: TriggerType,
+  matricule: string,
+  prochaineVisiteYMD: string
+): string {
+  const dateFR = formatDateFR(prochaineVisiteYMD);
+  switch (triggerType) {
+    case 'J_MINUS_7':
+      return `Bonjour,\n\nnous vous informons que la visite technique du véhicule ${matricule} arrive à échéance le ${dateFR}. Merci de bien vouloir programmer la visite technique dans les délais.\n\nCordialement.`;
+    case 'J_MINUS_3':
+      return `Bonjour,\n\nrappel : la visite technique du véhicule ${matricule} est prévue dans 3 jours, le ${dateFR}. Merci de prendre les dispositions nécessaires pour effectuer cette visite dans les délais.\n\nCordialement.`;
+    case 'JOUR_J':
+      return `Bonjour,\n\nla date prévue pour la visite technique du véhicule ${matricule} est arrivée. Merci de nous confirmer si la visite technique a été effectuée.\n\nSi oui, merci de nous communiquer les nouvelles dates de visite technique afin de mettre à jour les informations.\n\nSi non, merci de bien vouloir orienter le véhicule pour effectuer la visite technique dans les meilleurs délais.\n\nCordialement.`;
+    case 'J_PLUS_1':
+      return `Bonjour,\n\nnous vous prions de bien vouloir nous communiquer les nouvelles dates de visite technique du véhicule ${matricule}, si la visite a déjà été effectuée.\n\nDans le cas contraire, merci de bien vouloir orienter le véhicule pour effectuer la visite technique dans les meilleurs délais.\n\nNous vous remercions pour votre collaboration.\n\nCordialement.`;
+  }
+}
+
+function getReminderMotifClient(
+  triggerType: TriggerType,
+  matricule: string,
+  conducteur: string,
+  prochaineVisiteYMD: string
+): string {
+  const dateFR = formatDateFR(prochaineVisiteYMD);
+  const driverLabel = conducteur?.trim() || 'Non renseigné';
+  switch (triggerType) {
+    case 'J_MINUS_7':
+      return `La visite technique du véhicule ${matricule} (${driverLabel}) arrive à échéance le ${dateFR}.`;
+    case 'J_MINUS_3':
+      return `Rappel : la visite technique du véhicule ${matricule} (${driverLabel}) est prévue le ${dateFR}.`;
+    case 'JOUR_J':
+      return `La date prévue pour la visite technique du véhicule ${matricule} (${driverLabel}) est arrivée (${dateFR}).`;
+    case 'J_PLUS_1':
+      return `Bonjour, les informations relatives à la visite technique du véhicule ${matricule} (conducteur : ${driverLabel}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`;
+  }
+}
+
+function enrichNotificationClient(
+  n: FleetNotification,
+  settings: SyncSettingsPayload
+): FleetNotification {
+  const countryCode = settings.defaultCountryCode || '212';
+  const formattedMessage = buildReminderWhatsAppMessageClient(
+    n.trigger_type,
+    n.matricule,
+    n.target_due_date
+  );
+  const cleanMotif =
+    n.trigger_type === 'J_PLUS_1'
+      ? `Bonjour, les informations relatives à la visite technique du véhicule ${n.matricule} (conducteur : ${n.conducteur}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`
+      : n.motif;
+  return {
+    ...n,
+    motif: cleanMotif,
+    whatsapp_message: formattedMessage,
+    whatsappUrl: buildWhatsAppUrl(n.telephone, formattedMessage, countryCode),
+  };
+}
+
+function addHistoryLogClient(
+  store: StandaloneStore,
+  vehicleId: number | null,
+  matricule: string,
+  eventType: string,
+  description: string,
+  details?: unknown,
+  createdAt?: string
+): void {
+  store.historyLogs.unshift({
+    id: allocId(store),
+    vehicle_id: vehicleId,
+    matricule,
+    event_type: eventType,
+    description,
+    details_json: details !== undefined ? JSON.stringify(details) : null,
+    created_at: createdAt ?? getCasablancaNowClient().iso,
+  });
+  if (store.historyLogs.length > 500) {
+    store.historyLogs.length = 500;
+  }
+}
+
+function addRepairHistoryLogClient(
+  store: StandaloneStore,
+  repairRequestId: number,
+  requestNumber: string,
+  matricule: string,
+  eventType: string,
+  description: string,
+  details?: unknown,
+  createdAt?: string
+): void {
+  store.repairHistoryLogs.unshift({
+    id: allocId(store),
+    repair_request_id: repairRequestId,
+    request_number: requestNumber,
+    matricule,
+    event_type: eventType,
+    description,
+    details_json: details !== undefined ? JSON.stringify(details) : null,
+    created_at: createdAt ?? getCasablancaNowClient().iso,
+  });
+  if (store.repairHistoryLogs.length > 500) {
+    store.repairHistoryLogs.length = 500;
+  }
+}
+
+function evaluateRemindersClient(
+  store: StandaloneStore,
+  nowOverride?: CasablancaTime
+): { created: FleetNotification[]; evaluatedAt: CasablancaTime; changed: boolean } {
+  const now = nowOverride ?? getCasablancaNowClient();
+  const currentMinutes = now.hour * 60 + now.minute;
+  const created: FleetNotification[] = [];
+  let changed = false;
+
+  for (const v of store.vehicles) {
+    if (!isValidYMD(v.prochaineVisite)) continue;
+    const daysRemaining = diffDaysYMD(now.dateStr, v.prochaineVisite);
+    let triggerType: TriggerType | null = null;
+    let scheduledTime = '09:00';
+
+    if (daysRemaining === 7 && currentMinutes >= 9 * 60) {
+      triggerType = 'J_MINUS_7';
+      scheduledTime = '09:00';
+    } else if (daysRemaining === 3 && currentMinutes >= 9 * 60) {
+      triggerType = 'J_MINUS_3';
+      scheduledTime = '09:00';
+    } else if (daysRemaining === 0 && currentMinutes >= 15 * 60) {
+      triggerType = 'JOUR_J';
+      scheduledTime = '15:00';
+    } else if (daysRemaining < 0 && currentMinutes >= 9 * 60) {
+      triggerType = 'J_PLUS_1';
+      scheduledTime = '09:00';
+    }
+
+    if (!triggerType) continue;
+
+    if (triggerType === 'J_PLUS_1') {
+      for (const n of store.notifications) {
+        if (
+          n.vehicle_id === v.id &&
+          n.target_due_date === v.prochaineVisite &&
+          n.trigger_type === 'J_PLUS_1' &&
+          n.trigger_date < now.dateStr &&
+          n.status === 'PENDING'
+        ) {
+          n.status = 'SUPERSEDED';
+          n.resolved_action = n.resolved_action || 'REMPLACEE_NOUVELLE_RELANCE';
+          n.resolved_at = n.resolved_at || now.iso;
+          changed = true;
+        }
+      }
+    }
+
+    const exists = store.notifications.some(
+      (n) =>
+        n.vehicle_id === v.id &&
+        n.target_due_date === v.prochaineVisite &&
+        n.trigger_type === triggerType &&
+        n.trigger_date === now.dateStr
+    );
+    if (exists) continue;
+
+    const motif = getReminderMotifClient(
+      triggerType,
+      v.matricule,
+      v.conducteur,
+      v.prochaineVisite
+    );
+    const whatsappMessage = buildReminderWhatsAppMessageClient(
+      triggerType,
+      v.matricule,
+      v.prochaineVisite
+    );
+
+    const notif: FleetNotification = {
+      id: allocId(store),
+      vehicle_id: v.id,
+      matricule: v.matricule,
+      conducteur: v.conducteur,
+      telephone: v.telephone,
+      target_due_date: v.prochaineVisite,
+      trigger_type: triggerType,
+      trigger_date: now.dateStr,
+      scheduled_time: scheduledTime,
+      motif,
+      whatsapp_message: whatsappMessage,
+      whatsappUrl: buildWhatsAppUrl(
+        v.telephone,
+        whatsappMessage,
+        store.settings.defaultCountryCode || '212'
+      ),
+      status: 'PENDING',
+      sound_played: 0,
+      resolved_action: null,
+      resolved_at: null,
+      user_choice: null,
+      whatsapp_confirmed: 0,
+      whatsapp_confirmed_at: null,
+      dates_updated: 0,
+      created_at: now.iso,
+    };
+
+    store.notifications.push(notif);
+    created.push(notif);
+    changed = true;
+
+    addHistoryLogClient(
+      store,
+      v.id,
+      v.matricule,
+      'NOTIFICATION',
+      motif,
+      {
+        notificationId: notif.id,
+        triggerType,
+        triggerDate: now.dateStr,
+        targetDueDate: v.prochaineVisite,
+      },
+      now.iso
+    );
+  }
+
+  if (store.notifications.length > 600) {
+    store.notifications = store.notifications.slice(-600);
+  }
+
+  return { created, evaluatedAt: now, changed };
+}
+
+function evaluateRepairRemindersClient(
+  store: StandaloneStore,
+  nowOverride?: CasablancaTime
+): { created: RepairNotification[]; evaluatedAt: CasablancaTime; reminderTime: string; changed: boolean } {
+  const now = nowOverride ?? getCasablancaNowClient();
+  const parsedTime = parseTimeHHMMClient(store.settings.repairReminderTime, 10, 30);
+  const currentMinutes = now.hour * 60 + now.minute;
+  const targetMinutes = parsedTime.hour * 60 + parsedTime.minute;
+
+  if (currentMinutes < targetMinutes) {
+    return { created: [], evaluatedAt: now, reminderTime: parsedTime.timeStr, changed: false };
+  }
+
+  const eligibleStatuses = new Set([
+    'DEMANDE_TRANSMISE',
+    'EN_ATTENTE_BC',
+    'RAPPEL_ENVOYE',
+    'BC_RECU',
+    'CONDUCTEUR_A_INFORMER',
+  ]);
+  const created: RepairNotification[] = [];
+  let changed = false;
+
+  for (const req of store.repairRequests) {
+    if (
+      req.status === 'CLOTUREE' ||
+      req.whatsappSentConfirmed !== 0 ||
+      normalizeOwner(req.proprietaire) !== 'CHAABI LLD' ||
+      !eligibleStatuses.has(req.status)
+    ) {
+      continue;
+    }
+
+    const createdDate = String(req.localCreatedAt || '').slice(0, 10);
+    if (createdDate && createdDate > now.dateStr) continue;
+
+    const phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' =
+      req.bcReceived === 0 ? 'ATTENTE_BC' : 'ACTION_WHATSAPP';
+
+    if (
+      phase === 'ATTENTE_BC' &&
+      createdDate === now.dateStr &&
+      String(req.localCreatedAt || '').slice(11, 16) > parsedTime.timeStr
+    ) {
+      continue;
+    }
+
+    const message =
+      phase === 'ATTENTE_BC'
+        ? `RAPPEL : Vérifier la réception du bon de commande pour la réparation du véhicule ${req.matricule}.`
+        : `ACTION REQUISE : Envoyer le bon de commande ou les instructions au conducteur du véhicule ${req.matricule}.`;
+
+    for (const rn of store.repairNotifications) {
+      if (
+        rn.repair_request_id === req.id &&
+        rn.status === 'PENDING' &&
+        (rn.trigger_date < now.dateStr || rn.reminder_phase !== phase)
+      ) {
+        rn.status = 'SUPERSEDED';
+        rn.resolved_at = rn.resolved_at || now.iso;
+        changed = true;
+      }
+    }
+
+    const exists = store.repairNotifications.some(
+      (rn) =>
+        rn.repair_request_id === req.id &&
+        rn.trigger_date === now.dateStr &&
+        rn.reminder_phase === phase
+    );
+    if (exists) continue;
+
+    const notif: RepairNotification = {
+      id: allocId(store),
+      repair_request_id: req.id,
+      matricule: req.matricule,
+      proprietaire: req.proprietaire,
+      conducteur: req.conducteur,
+      telephone: req.telephone,
+      reminder_phase: phase,
+      trigger_date: now.dateStr,
+      scheduled_time: parsedTime.timeStr,
+      message,
+      status: 'PENDING',
+      sound_played: 0,
+      resolved_at: null,
+      created_at: now.iso,
+    };
+
+    store.repairNotifications.push(notif);
+    created.push(notif);
+    changed = true;
+
+    addRepairHistoryLogClient(
+      store,
+      req.id,
+      req.requestNumber,
+      req.matricule,
+      phase === 'ATTENTE_BC' ? 'RAPPEL_BC' : 'RAPPEL_WHATSAPP',
+      message,
+      {
+        notificationId: notif.id,
+        triggerDate: now.dateStr,
+        scheduledTime: parsedTime.timeStr,
+        phase,
+      },
+      now.iso
+    );
+  }
+
+  if (store.repairNotifications.length > 400) {
+    store.repairNotifications = store.repairNotifications.slice(-400);
+  }
+
+  return { created, evaluatedAt: now, reminderTime: parsedTime.timeStr, changed };
+}
+
 function seedDefaultFormSchema(store: StandaloneStore, nowIso: string): boolean {
   if (store.schemaSeeded) return false;
   const defaultKeys = new Set(DEFAULT_VEHICLE_FORM_SCHEMA.map((d) => d.field_key));
@@ -320,7 +712,7 @@ function loadStore(): StandaloneStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as StandaloneStore;
+      const parsed = JSON.parse(raw) as Partial<StandaloneStore>;
       if (parsed && Array.isArray(parsed.vehicles)) {
         const store: StandaloneStore = {
           nextId: Number(parsed.nextId) || 1,
@@ -328,6 +720,14 @@ function loadStore(): StandaloneStore {
           vehicles: parsed.vehicles || [],
           customFields: parsed.customFields || [],
           repairRequests: parsed.repairRequests || [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          repairNotifications: Array.isArray(parsed.repairNotifications)
+            ? parsed.repairNotifications
+            : [],
+          historyLogs: Array.isArray(parsed.historyLogs) ? parsed.historyLogs : [],
+          repairHistoryLogs: Array.isArray(parsed.repairHistoryLogs)
+            ? parsed.repairHistoryLogs
+            : [],
           settings: { ...defaultSettings(), ...(parsed.settings || {}) },
           deletions: parsed.deletions || { vehicles: [], customFields: [], repairRequests: [] },
         };
@@ -348,6 +748,10 @@ function loadStore(): StandaloneStore {
     vehicles: [],
     customFields: [],
     repairRequests: [],
+    notifications: [],
+    repairNotifications: [],
+    historyLogs: [],
+    repairHistoryLogs: [],
     settings: defaultSettings(),
     deletions: { vehicles: [], customFields: [], repairRequests: [] },
   };
@@ -779,13 +1183,16 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
   }
 
   // 2. Vehicles
+  const nowClient = getCasablancaNowClient();
   for (const rv of cache.vehicles.values()) {
     const idx = store.vehicles.findIndex(
       (x) => x.syncUid === rv.syncUid || x.matricule === rv.matricule.toUpperCase()
     );
     if (rv.isDeleted) {
       if (idx >= 0 && (!store.vehicles[idx].localUpdatedAt || rv.localUpdatedAt >= store.vehicles[idx].localUpdatedAt)) {
+        const removedId = store.vehicles[idx].id;
         store.vehicles.splice(idx, 1);
+        store.notifications = store.notifications.filter((n) => n.vehicle_id !== removedId);
         changedVehicles = true;
       }
       continue;
@@ -798,7 +1205,23 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
       store.vehicles.push({ ...rv, id: allocId(store) });
       changedVehicles = true;
     } else if (rv.localUpdatedAt > store.vehicles[idx].localUpdatedAt) {
-      store.vehicles[idx] = { ...rv, id: store.vehicles[idx].id };
+      const existingVeh = store.vehicles[idx];
+      const existingId = existingVeh.id;
+      const datesChanged = existingVeh.prochaineVisite !== rv.prochaineVisite;
+      store.vehicles[idx] = { ...rv, id: existingId };
+      if (datesChanged) {
+        for (const n of store.notifications) {
+          if (
+            n.vehicle_id === existingId &&
+            (n.status === 'PENDING' || n.status === 'WHATSAPP_SENT') &&
+            n.target_due_date !== rv.prochaineVisite
+          ) {
+            n.status = 'SUPERSEDED';
+            n.resolved_action = 'CYCLE_REINITIALISE';
+            n.resolved_at = nowClient.iso;
+          }
+        }
+      }
       changedVehicles = true;
     }
   }
@@ -819,7 +1242,11 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
     );
     if (rr.isDeleted) {
       if (idx >= 0 && (!store.repairRequests[idx].localUpdatedAt || rr.localUpdatedAt >= store.repairRequests[idx].localUpdatedAt)) {
+        const removedId = store.repairRequests[idx].id;
         store.repairRequests.splice(idx, 1);
+        store.repairNotifications = store.repairNotifications.filter(
+          (rn) => rn.repair_request_id !== removedId
+        );
         changedRepairs = true;
       }
       continue;
@@ -832,12 +1259,26 @@ export function applyRemoteCacheToStandalone(cache: RemoteCache): {
       store.repairRequests.push({ ...rr, id: allocId(store) });
       changedRepairs = true;
     } else if (rr.localUpdatedAt > store.repairRequests[idx].localUpdatedAt) {
-      store.repairRequests[idx] = { ...rr, id: store.repairRequests[idx].id };
+      const existingId = store.repairRequests[idx].id;
+      store.repairRequests[idx] = { ...rr, id: existingId };
+      for (const rn of store.repairNotifications) {
+        if (rn.repair_request_id !== existingId || rn.status !== 'PENDING') continue;
+        if (
+          rr.status === 'CLOTUREE' ||
+          rr.whatsappSentConfirmed === 1 ||
+          (rr.bcReceived === 1 && rn.reminder_phase === 'ATTENTE_BC')
+        ) {
+          rn.status = 'RESOLVED';
+          rn.resolved_at = rn.resolved_at || nowClient.iso;
+        }
+      }
       changedRepairs = true;
     }
   }
 
-  migrateSrmFmOwnerInStore(store, getCasablancaNowClient().iso);
+  migrateSrmFmOwnerInStore(store, nowClient.iso);
+  evaluateRemindersClient(store, nowClient);
+  evaluateRepairRemindersClient(store, nowClient);
   saveStore(store);
   return { changedVehicles, changedCustomFields, changedRepairs, changedSettings };
 }
@@ -872,12 +1313,33 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
 
   // Dashboard
   if (path === '/api/dashboard' && method === 'GET') {
+    const evalRes = evaluateRemindersClient(store, now);
+    const repEvalRes = evaluateRepairRemindersClient(store, now);
+    if (evalRes.changed || repEvalRes.changed) {
+      saveStore(store);
+    }
+
     const vehicles = store.vehicles
       .map((v) => enrichVehicleClient(v, now.dateStr, store.settings, store.customFields))
       .sort((a, b) => a.prochaine_visite.localeCompare(b.prochaine_visite));
     const repairs = store.repairRequests.map((r) =>
       enrichRepairClient(r, store.settings, store.vehicles)
     );
+    const pendingNotifications = store.notifications
+      .filter((n) => n.status === 'PENDING')
+      .slice()
+      .sort(
+        (a, b) =>
+          a.target_due_date.localeCompare(b.target_due_date) ||
+          a.trigger_date.localeCompare(b.trigger_date) ||
+          a.id - b.id
+      )
+      .map((n) => enrichNotificationClient(n, store.settings));
+    const pendingRepairNotifications = store.repairNotifications
+      .filter((rn) => rn.status === 'PENDING')
+      .slice()
+      .sort((a, b) => a.trigger_date.localeCompare(b.trigger_date) || a.id - b.id);
+
     return jsonResponse({
       now,
       stats: {
@@ -890,10 +1352,10 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
         recentlyUpdated: vehicles.filter((v) => v.statusCode === 'UPDATED').length,
       },
       vehicles,
-      pendingNotifications: [],
+      pendingNotifications,
       settings: toAppSettings(store.settings),
       repairStats: buildRepairStats(repairs),
-      pendingRepairNotifications: [],
+      pendingRepairNotifications,
     });
   }
 
@@ -1349,6 +1811,16 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       localUpdatedAt: now.iso,
     };
     store.vehicles.push(veh);
+    addHistoryLogClient(
+      store,
+      veh.id,
+      veh.matricule,
+      'CREATION',
+      `Véhicule ${veh.matricule} ajouté`,
+      undefined,
+      now.iso
+    );
+    evaluateRemindersClient(store, now);
     notifyMutated();
     return jsonResponse(
       { vehicle: enrichVehicleClient(veh, now.dateStr, store.settings, store.customFields) },
@@ -1362,10 +1834,21 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     const veh = store.vehicles.find((v) => v.id === id);
     if (!veh) return jsonResponse({ error: 'Véhicule introuvable.' }, 404);
     if (method === 'GET') {
+      const vehNotifications = store.notifications
+        .filter((n) => n.vehicle_id === id)
+        .slice()
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+        .slice(0, 100)
+        .map((n) => enrichNotificationClient(n, store.settings));
+      const vehHistory = store.historyLogs
+        .filter((h) => h.vehicle_id === id)
+        .slice()
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+        .slice(0, 100);
       return jsonResponse({
         vehicle: enrichVehicleClient(veh, now.dateStr, store.settings, store.customFields),
-        notifications: [],
-        history: [],
+        notifications: vehNotifications,
+        history: vehHistory,
       });
     }
     if (method === 'PUT') {
@@ -1379,8 +1862,17 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       veh.telephone = String(body.telephone ?? veh.telephone).trim();
       const nextLast = String(body.derniere_visite ?? veh.derniereVisite).trim();
       const nextDue = String(body.prochaine_visite ?? veh.prochaineVisite).trim();
-      if (nextLast !== veh.derniereVisite || nextDue !== veh.prochaineVisite) {
+      const datesChanged = nextLast !== veh.derniereVisite || nextDue !== veh.prochaineVisite;
+      if (datesChanged) {
         veh.updatedDatesAt = now.iso;
+        veh.lastRelanceDate = '';
+        for (const n of store.notifications) {
+          if (n.vehicle_id === id && (n.status === 'PENDING' || n.status === 'WHATSAPP_SENT')) {
+            n.status = 'SUPERSEDED';
+            n.resolved_action = 'CYCLE_REINITIALISE';
+            n.resolved_at = now.iso;
+          }
+        }
       }
       veh.derniereVisite = nextLast;
       veh.prochaineVisite = nextDue;
@@ -1405,6 +1897,18 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
         veh.customFieldMeta = cfMeta;
       }
       veh.localUpdatedAt = now.iso;
+      addHistoryLogClient(
+        store,
+        id,
+        veh.matricule,
+        datesChanged ? 'MISE_A_JOUR_DATES' : 'MODIFICATION',
+        datesChanged
+          ? `Modification de la fiche et nouvelles dates enregistrées (Prochaine visite : ${nextDue})`
+          : `Modification des informations du véhicule ${veh.matricule}`,
+        undefined,
+        now.iso
+      );
+      evaluateRemindersClient(store, now);
       notifyMutated();
       return jsonResponse({
         vehicle: enrichVehicleClient(veh, now.dateStr, store.settings, store.customFields),
@@ -1412,7 +1916,17 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     }
     if (method === 'DELETE') {
       store.vehicles = store.vehicles.filter((v) => v.id !== id);
+      store.notifications = store.notifications.filter((n) => n.vehicle_id !== id);
       store.deletions.vehicles.push({ syncUid: veh.syncUid, deletedAt: now.iso });
+      addHistoryLogClient(
+        store,
+        null,
+        veh.matricule,
+        'SUPPRESSION',
+        `Véhicule ${veh.matricule} (${veh.marqueModele}) supprimé`,
+        undefined,
+        now.iso
+      );
       notifyMutated();
       return jsonResponse({ deleted: true });
     }
@@ -1424,11 +1938,41 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     const veh = store.vehicles.find((v) => v.id === id);
     if (!veh) return jsonResponse({ error: 'Véhicule introuvable.' }, 404);
     const body = parseBody(init);
-    veh.derniereVisite = String(body.derniere_visite ?? veh.derniereVisite);
-    veh.prochaineVisite = String(body.prochaine_visite ?? veh.prochaineVisite);
+    const oldDue = veh.prochaineVisite;
+    const nextLast = String(body.derniere_visite ?? veh.derniereVisite);
+    const nextDue = String(body.prochaine_visite ?? veh.prochaineVisite);
+    const notificationId = body.notification_id ? Number(body.notification_id) : null;
+    veh.derniereVisite = nextLast;
+    veh.prochaineVisite = nextDue;
     veh.updatedDatesAt = now.iso;
     veh.lastRelanceDate = '';
     veh.localUpdatedAt = now.iso;
+
+    for (const n of store.notifications) {
+      if (n.vehicle_id === id && (n.status === 'PENDING' || n.status === 'WHATSAPP_SENT')) {
+        n.status = 'RESOLVED';
+        n.user_choice = 'OUI';
+        n.dates_updated = 1;
+        n.resolved_action = n.id === notificationId ? 'OUI_MIS_A_JOUR' : 'CYCLE_REINITIALISE';
+        n.resolved_at = now.iso;
+      }
+    }
+
+    addHistoryLogClient(
+      store,
+      id,
+      veh.matricule,
+      'MISE_A_JOUR_DATES',
+      `Nouvelles dates enregistrées : Dernière visite ${nextLast}, Prochaine visite ${nextDue}. Cycle des rappels réinitialisé.`,
+      {
+        old_prochaine_visite: oldDue,
+        new_derniere_visite: nextLast,
+        new_prochaine_visite: nextDue,
+        notificationId,
+      },
+      now.iso
+    );
+    evaluateRemindersClient(store, now);
     notifyMutated();
     return jsonResponse({
       vehicle: enrichVehicleClient(veh, now.dateStr, store.settings, store.customFields),
@@ -1441,11 +1985,41 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     const veh = store.vehicles.find((v) => v.id === id);
     if (!veh) return jsonResponse({ error: 'Véhicule introuvable.' }, 404);
     const body = parseBody(init);
-    const msg = `Bonjour,\n\nmerci de nous communiquer les nouvelles dates de visite technique du véhicule ${veh.matricule}.`;
+    const notificationId = body.notification_id ? Number(body.notification_id) : null;
+    const msg = buildReminderWhatsAppMessageClient('J_PLUS_1', veh.matricule, veh.prochaineVisite);
     if (body.confirm_whatsapp === true) {
       veh.lastRelanceDate = now.dateStr;
       veh.localUpdatedAt = now.iso;
+      if (notificationId) {
+        const target = store.notifications.find((n) => n.id === notificationId && n.vehicle_id === id);
+        if (target) {
+          target.status = 'WHATSAPP_SENT';
+          target.user_choice = 'NON';
+          target.whatsapp_confirmed = 1;
+          target.whatsapp_confirmed_at = now.iso;
+          target.dates_updated = 0;
+          target.resolved_action = 'NON_RELANCE';
+          target.resolved_at = now.iso;
+        }
+      }
+      addHistoryLogClient(
+        store,
+        id,
+        veh.matricule,
+        'RELANCE_NON',
+        `Relance WhatsApp envoyée pour ${veh.matricule}`,
+        { relanceDate: now.dateStr, notificationId, choice: 'NON', whatsappConfirmed: true },
+        now.iso
+      );
       notifyMutated();
+    } else if (notificationId) {
+      const target = store.notifications.find(
+        (n) => n.id === notificationId && n.vehicle_id === id && n.status === 'PENDING'
+      );
+      if (target) {
+        target.user_choice = 'NON';
+        saveStore(store);
+      }
     }
     return jsonResponse({
       relanceDate: now.dateStr,
@@ -1457,15 +2031,23 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
 
   // Repairs
   if (path === '/api/repairs' && method === 'GET') {
+    const repEval = evaluateRepairRemindersClient(store, now);
+    if (repEval.changed) {
+      saveStore(store);
+    }
     const requests = store.repairRequests.map((r) =>
       enrichRepairClient(r, store.settings, store.vehicles)
     );
+    const pendingNotifications = store.repairNotifications
+      .filter((rn) => rn.status === 'PENDING')
+      .slice()
+      .sort((a, b) => a.trigger_date.localeCompare(b.trigger_date) || a.id - b.id);
     return jsonResponse({
       now,
       settings: toAppSettings(store.settings),
       stats: buildRepairStats(requests),
       requests,
-      pendingNotifications: [],
+      pendingNotifications,
     });
   }
 
@@ -1528,10 +2110,18 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     const rr = store.repairRequests.find((r) => r.id === id);
     if (!rr) return jsonResponse({ error: 'Demande introuvable.' }, 404);
     if (method === 'GET') {
+      const notifications = store.repairNotifications
+        .filter((rn) => rn.repair_request_id === id)
+        .slice()
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+      const history = store.repairHistoryLogs
+        .filter((h) => h.repair_request_id === id)
+        .slice()
+        .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
       return jsonResponse({
         request: enrichRepairClient(rr, store.settings, store.vehicles),
-        history: [],
-        notifications: [],
+        history,
+        notifications,
       });
     }
     if (method === 'PUT') {
@@ -1553,6 +2143,9 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     }
     if (method === 'DELETE') {
       store.repairRequests = store.repairRequests.filter((r) => r.id !== id);
+      store.repairNotifications = store.repairNotifications.filter(
+        (rn) => rn.repair_request_id !== id
+      );
       store.deletions.repairRequests.push({ syncUid: rr.syncUid, deletedAt: now.iso });
       notifyMutated();
       return jsonResponse({ deleted: true });
@@ -1581,6 +2174,17 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       rr.bcReceived = 1;
       rr.bcReceivedAt = now.iso;
       rr.status = 'CONDUCTEUR_A_INFORMER';
+      for (const rn of store.repairNotifications) {
+        if (
+          rn.repair_request_id === id &&
+          rn.reminder_phase === 'ATTENTE_BC' &&
+          rn.status === 'PENDING'
+        ) {
+          rn.status = 'RESOLVED';
+          rn.resolved_at = rn.resolved_at || now.iso;
+        }
+      }
+      evaluateRepairRemindersClient(store, now);
     } else if (action === 'interventions') {
       const items = Array.isArray(body.interventions) ? body.interventions : [];
       rr.interventions = items.map((it: Record<string, unknown>, idx: number) => ({
@@ -1616,9 +2220,21 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       rr.whatsappSentConfirmed = 1;
       rr.whatsappSentAt = now.iso;
       rr.status = 'CONDUCTEUR_INFORME';
+      for (const rn of store.repairNotifications) {
+        if (rn.repair_request_id === id && rn.status === 'PENDING') {
+          rn.status = 'RESOLVED';
+          rn.resolved_at = rn.resolved_at || now.iso;
+        }
+      }
     } else if (action === 'close') {
       rr.closedAt = now.iso;
       rr.status = 'CLOTUREE';
+      for (const rn of store.repairNotifications) {
+        if (rn.repair_request_id === id && rn.status === 'PENDING') {
+          rn.status = 'RESOLVED';
+          rn.resolved_at = rn.resolved_at || now.iso;
+        }
+      }
     }
 
     rr.localUpdatedAt = now.iso;
@@ -1668,8 +2284,74 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
   }
 
   if (path === '/api/notifications' && method === 'GET') {
-    return jsonResponse({ notifications: [], history: [] });
+    const evalRes = evaluateRemindersClient(store, now);
+    if (evalRes.changed) {
+      saveStore(store);
+    }
+    const notifications = store.notifications
+      .slice()
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+      .slice(0, 300)
+      .map((n) => enrichNotificationClient(n, store.settings));
+    const history = store.historyLogs
+      .slice()
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+      .slice(0, 300);
+    return jsonResponse({ notifications, history });
   }
+
+  const notifActionMatch = path.match(/^\/api\/notifications\/(\d+)\/action$/);
+  if (notifActionMatch && method === 'POST') {
+    const id = Number(notifActionMatch[1]);
+    const notif = store.notifications.find((n) => n.id === id);
+    if (!notif) return jsonResponse({ error: 'Notification introuvable.' }, 404);
+    const action = String(parseBody(init).action ?? '');
+    if (action === 'sound_played') {
+      notif.sound_played = 1;
+    } else if (action === 'whatsapp_sent') {
+      if (notif.status === 'PENDING') notif.status = 'WHATSAPP_SENT';
+      notif.whatsapp_confirmed = 1;
+      notif.whatsapp_confirmed_at = notif.whatsapp_confirmed_at || now.iso;
+      notif.resolved_action = notif.resolved_action || 'WHATSAPP_OUVERT';
+      notif.resolved_at = notif.resolved_at || now.iso;
+      addHistoryLogClient(
+        store,
+        notif.vehicle_id,
+        notif.matricule,
+        'WHATSAPP_ENVOYE',
+        `Message WhatsApp ouvert pour ${notif.matricule}`,
+        { notificationId: id, triggerType: notif.trigger_type, whatsappConfirmed: true },
+        now.iso
+      );
+    } else if (action === 'dismiss') {
+      notif.status = 'RESOLVED';
+      notif.resolved_action = 'TRAITE';
+      notif.resolved_at = now.iso;
+    } else {
+      return jsonResponse({ error: 'Action non reconnue.' }, 400);
+    }
+    saveStore(store);
+    return jsonResponse({ notification: enrichNotificationClient(notif, store.settings) });
+  }
+
+  const repNotifActionMatch = path.match(/^\/api\/repairs\/notifications\/(\d+)\/action$/);
+  if (repNotifActionMatch && method === 'POST') {
+    const id = Number(repNotifActionMatch[1]);
+    const notif = store.repairNotifications.find((rn) => rn.id === id);
+    if (!notif) return jsonResponse({ error: 'Notification introuvable.' }, 404);
+    const action = String(parseBody(init).action ?? '');
+    if (action === 'sound_played') {
+      notif.sound_played = 1;
+    } else if (action === 'dismiss') {
+      notif.status = 'RESOLVED';
+      notif.resolved_at = now.iso;
+    } else {
+      return jsonResponse({ error: 'Action non reconnue.' }, 400);
+    }
+    saveStore(store);
+    return jsonResponse({ notification: notif });
+  }
+
   if (path === '/api/backups' && method === 'GET') {
     return jsonResponse({ backups: [] });
   }
@@ -1680,8 +2362,62 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       avisPath: 'Cloud Firestore',
     });
   }
-  if (path === '/api/scheduler/run' || path === '/api/repairs/scheduler/run') {
-    return jsonResponse({ ok: true, created: [] });
+  if (path === '/api/scheduler/run' && method === 'POST') {
+    const body = parseBody(init);
+    let override: CasablancaTime | undefined;
+    if (body.simulateDate && isValidYMD(String(body.simulateDate))) {
+      const timeStr =
+        typeof body.simulateTime === 'string' && /^\d{2}:\d{2}$/.test(body.simulateTime)
+          ? body.simulateTime
+          : '09:00';
+      const [hh, mm] = timeStr.split(':').map(Number);
+      override = {
+        dateStr: String(body.simulateDate),
+        timeStr,
+        hour: hh,
+        minute: mm,
+        iso: `${body.simulateDate}T${timeStr}:00`,
+      };
+    }
+    const result = evaluateRemindersClient(store, override);
+    if (result.changed) {
+      saveStore(store);
+    }
+    return jsonResponse({
+      ok: true,
+      evaluatedAt: result.evaluatedAt,
+      createdCount: result.created.length,
+      created: result.created.map((n) => enrichNotificationClient(n, store.settings)),
+    });
+  }
+  if (path === '/api/repairs/scheduler/run' && method === 'POST') {
+    const body = parseBody(init);
+    let override: CasablancaTime | undefined;
+    if (body.simulateDate && isValidYMD(String(body.simulateDate))) {
+      const timeStr =
+        typeof body.simulateTime === 'string' && /^\d{2}:\d{2}$/.test(body.simulateTime)
+          ? body.simulateTime
+          : '10:30';
+      const [hh, mm] = timeStr.split(':').map(Number);
+      override = {
+        dateStr: String(body.simulateDate),
+        timeStr,
+        hour: hh,
+        minute: mm,
+        iso: `${body.simulateDate}T${timeStr}:00`,
+      };
+    }
+    const result = evaluateRepairRemindersClient(store, override);
+    if (result.changed) {
+      saveStore(store);
+    }
+    return jsonResponse({
+      ok: true,
+      evaluatedAt: result.evaluatedAt,
+      reminderTime: result.reminderTime,
+      createdCount: result.created.length,
+      created: result.created,
+    });
   }
 
   // Excel import (preview or commit) in standalone mode
@@ -1729,6 +2465,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     for (const row of parsed.validRows) {
       const existing = store.vehicles.find((v) => v.matricule === row.matricule);
       if (existing) {
+        const oldDue = existing.prochaineVisite;
         if (row.marque_modele) existing.marqueModele = row.marque_modele;
         if (row.proprietaire) existing.proprietaire = row.proprietaire;
         if (row.affectation) existing.affectation = row.affectation;
@@ -1737,6 +2474,21 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
         if (row.derniere_visite) existing.derniereVisite = row.derniere_visite;
         if (row.prochaine_visite) existing.prochaineVisite = row.prochaine_visite;
         if (row.notes) existing.notes = row.notes;
+
+        if (row.prochaine_visite && oldDue !== row.prochaine_visite) {
+          existing.updatedDatesAt = now.iso;
+          existing.lastRelanceDate = '';
+          for (const n of store.notifications) {
+            if (
+              n.vehicle_id === existing.id &&
+              (n.status === 'PENDING' || n.status === 'WHATSAPP_SENT')
+            ) {
+              n.status = 'SUPERSEDED';
+              n.resolved_action = 'CYCLE_REINITIALISE';
+              n.resolved_at = now.iso;
+            }
+          }
+        }
 
         const nextValues = { ...(existing.customFieldValues ?? {}) };
         const nextMeta = { ...(existing.customFieldMeta ?? {}) };
@@ -1773,8 +2525,9 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
             };
           }
         }
+        const newVehId = allocId(store);
         store.vehicles.push({
-          id: allocId(store),
+          id: newVehId,
           syncUid: crypto.randomUUID(),
           matricule: row.matricule,
           marqueModele: row.marque_modele,
@@ -1793,10 +2546,35 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
           localCreatedAt: now.iso,
           localUpdatedAt: now.iso,
         });
+        addHistoryLogClient(
+          store,
+          newVehId,
+          row.matricule,
+          'IMPORT_EXCEL',
+          `Importation Excel : véhicule ${row.matricule} intégré${row.conducteur ? ` (${row.conducteur})` : ''}`,
+          {
+            proprietaire: row.proprietaire,
+            affectation: row.affectation,
+            derniere_visite: row.derniere_visite,
+            prochaine_visite: row.prochaine_visite,
+            customFieldsCount: Object.keys(row.customFields).length,
+          },
+          now.iso
+        );
         inserted++;
       }
     }
 
+    addHistoryLogClient(
+      store,
+      null,
+      'IMPORT EXCEL',
+      'IMPORT_EXCEL',
+      `Importation Excel terminée : ${inserted} ajouté(s), ${updated} mis à jour, ${parsed.errors.length} erreur(s)`,
+      { inserted, updated, errorCount: parsed.errors.length },
+      now.iso
+    );
+    evaluateRemindersClient(store, now);
     notifyMutated();
     return jsonResponse({
       inserted,
