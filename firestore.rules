@@ -28,7 +28,7 @@ service cloud.firestore {
     function isAdmin() {
       return isEmailVerified() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'hsalmi345@gmail.com'
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'hsalmi345@gmail.com')
       );
     }
 
@@ -265,16 +265,18 @@ service cloud.firestore {
           && isValidVehicle(incoming(), userId)
           && (isOwner(userId) || isAdmin())
           && incoming().ownerId == existing().ownerId
-          && incoming().syncUid == existing().syncUid
+          && incoming().syncUid == vehicleId
+          && (!('syncUid' in existing()) || incoming().syncUid == existing().syncUid)
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          && (!('localCreatedAt' in existing()) || existing().localCreatedAt == '' || incoming().localCreatedAt == existing().localCreatedAt)
           && (
             isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'matricule', 'marqueModele', 'proprietaire', 'affectation',
               'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
               'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
-              'customFieldMeta', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+              'customFieldMeta', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
           );
@@ -320,9 +322,11 @@ service cloud.firestore {
           && isValidRepairRequest(incoming(), userId)
           && (isOwner(userId) || isAdmin())
           && incoming().ownerId == existing().ownerId
-          && incoming().syncUid == existing().syncUid
+          && incoming().syncUid == requestId
+          && (!('syncUid' in existing()) || incoming().syncUid == existing().syncUid)
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
+          && (!('localCreatedAt' in existing()) || existing().localCreatedAt == '' || incoming().localCreatedAt == existing().localCreatedAt)
           && (existing().status != 'CLOTUREE' || isAdmin())
           && (
             isAdmin() ||
@@ -335,7 +339,7 @@ service cloud.firestore {
               'bcReceived', 'bcReceivedAt', 'avisEstablishedAt', 'avisSentAt',
               'otReceived', 'otReceivedAt', 'whatsappPreparedAt',
               'whatsappSentConfirmed', 'whatsappSentAt', 'closedAt',
-              'interventions', 'quotes', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+              'interventions', 'quotes', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
           );

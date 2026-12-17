@@ -108,7 +108,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       if (!settledRef.current) return;
       setSyncStatus('syncing');
       setSyncError(null);
-      const isAdminUser = activeUser.email === 'hsalmi345@gmail.com';
+      const isAdminUser = activeUser.email?.toLowerCase() === 'hsalmi345@gmail.com';
       await pushLocalSnapshotToFirestore(activeUser.uid, cacheRef.current, isAdminUser);
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
@@ -145,7 +145,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       ) {
         notifyRemoteApplied();
       }
-      const isAdminUser = activeUser.email === 'hsalmi345@gmail.com';
+      const isAdminUser = activeUser.email?.toLowerCase() === 'hsalmi345@gmail.com';
       await pushLocalSnapshotToFirestore(activeUser.uid, cacheRef.current, isAdminUser);
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
@@ -206,7 +206,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                 notifyRemoteApplied();
               }
               if (initialSettled) {
-                const isAdminUser = user.email === 'hsalmi345@gmail.com';
+                const isAdminUser = user.email?.toLowerCase() === 'hsalmi345@gmail.com';
                 await pushLocalSnapshotToFirestore(user.uid, cacheRef.current, isAdminUser);
               }
               setSyncStatus('synced');
