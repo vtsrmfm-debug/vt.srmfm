@@ -7,7 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import type { VehicleFormField } from '../types';
-import { formatDateFR } from '../utils/format';
+import { downloadExcelEndpoint, formatDateFR } from '../utils/format';
 
 interface ParsedRow {
   matricule: string;
@@ -114,7 +114,21 @@ export function ExcelImportModal({
         setPreviewData(null);
         return;
       }
-      setPreviewData(data);
+      if (!data || !Array.isArray(data.validRows) || !Array.isArray(data.errors)) {
+        setErrorMsg(
+          'Réponse invalide lors de la lecture du fichier Excel. Veuillez réessayer.'
+        );
+        setPreviewData(null);
+        return;
+      }
+      setPreviewData({
+        validRows: data.validRows,
+        errors: data.errors,
+        totalRows: Number(data.totalRows ?? data.validRows.length),
+        detectedCustomColumns: Array.isArray(data.detectedCustomColumns)
+          ? data.detectedCustomColumns
+          : [],
+      });
     } catch {
       setErrorMsg('Erreur lors de l’analyse du fichier Excel.');
     } finally {
@@ -175,13 +189,21 @@ export function ExcelImportModal({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <a
-              href="/api/export-template"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadExcelEndpoint(
+                  '/api/export-template',
+                  'modele_import_vehicules.xlsx'
+                ).catch(() =>
+                  setErrorMsg('Impossible de télécharger le modèle Excel.')
+                );
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
               Modèle Excel (.xlsx)
-            </a>
+            </button>
             <button
               type="button"
               onClick={handleClose}
@@ -297,7 +319,7 @@ export function ExcelImportModal({
                 </button>
               </div>
 
-              {previewData.errors.length > 0 && (
+              {(previewData.errors?.length ?? 0) > 0 && (
                 <div className="p-4 bg-amber-50 border-b border-amber-200 space-y-1">
                   <div className="text-xs font-semibold text-amber-900">
                     {previewData.errors.length} ligne(s) ignorée(s) :
@@ -310,7 +332,7 @@ export function ExcelImportModal({
                 </div>
               )}
 
-              {previewData.validRows.length > 0 && (
+              {(previewData.validRows?.length ?? 0) > 0 && (
                 <div className="overflow-x-auto max-h-72">
                   <table className="w-full text-left border-collapse">
                     <thead>

@@ -309,3 +309,27 @@ export function formatCustomFieldValue(field: VehicleCustomField): string {
   }
   return val;
 }
+
+export async function downloadExcelEndpoint(
+  url: string,
+  fallbackFilename: string
+): Promise<void> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Téléchargement impossible (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+

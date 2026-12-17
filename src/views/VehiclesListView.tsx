@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Vehicle, VehicleFormField } from '../types';
 import {
+  downloadExcelEndpoint,
   formatDateFR,
   getStatusDotBgClass,
   getStatusTextClass,
@@ -230,13 +231,19 @@ export function VehiclesListView({
               Configurer les champs
             </button>
           )}
-          <a
-            href="/api/export-template"
+          <button
+            type="button"
+            onClick={() => {
+              void downloadExcelEndpoint(
+                '/api/export-template',
+                'modele_import_vehicules.xlsx'
+              );
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4 text-slate-500" />
             Modèle Excel
-          </a>
+          </button>
           <button
             type="button"
             onClick={onImportExcel}
@@ -245,13 +252,19 @@ export function VehiclesListView({
             <Download className="w-4 h-4 text-slate-600" />
             Importer Excel
           </button>
-          <a
-            href="/api/export-excel"
+          <button
+            type="button"
+            onClick={() => {
+              void downloadExcelEndpoint(
+                '/api/export-excel',
+                'visites_techniques.xlsx'
+              );
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
           >
             <Upload className="w-4 h-4 text-slate-600" />
             Exporter en Excel
-          </a>
+          </button>
           <button
             type="button"
             onClick={onAdd}

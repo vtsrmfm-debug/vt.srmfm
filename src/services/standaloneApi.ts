@@ -23,6 +23,11 @@ import type {
   SyncSnapshot,
   SyncVehiclePayload,
 } from './firebaseSync';
+import {
+  buildTemplateExcelBytes,
+  buildVehiclesExcelBytes,
+  parseVehiclesExcelBytes,
+} from '../utils/excelCodec';
 
 const STORAGE_KEY = 'flotte_controle_standalone_v1';
 
@@ -1255,11 +1260,12 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     if (Array.isArray(body.custom_fields)) {
       body.custom_fields.forEach((raw: Record<string, unknown>, idx: number) => {
         const name = String(raw.field_name ?? '').trim();
-        if (!name) return;
-        const key = normalizeFieldKey(name);
+        const explicitKey = String(raw.field_key ?? '').trim();
+        if (!name && !explicitKey) return;
+        const key = explicitKey || normalizeFieldKey(name);
         cfValues[key] = String(raw.field_value ?? '');
         cfMeta[key] = {
-          fieldName: name,
+          fieldName: name || key,
           fieldType: (raw.field_type as CustomFieldType) || 'text',
           options: Array.isArray(raw.options) ? raw.options.map(String) : [],
           sortOrder: idx,
@@ -1327,11 +1333,12 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
         const cfMeta: SyncVehiclePayload['customFieldMeta'] = {};
         body.custom_fields.forEach((raw: Record<string, unknown>, idx: number) => {
           const name = String(raw.field_name ?? '').trim();
-          if (!name) return;
-          const key = normalizeFieldKey(name);
+          const explicitKey = String(raw.field_key ?? '').trim();
+          if (!name && !explicitKey) return;
+          const key = explicitKey || normalizeFieldKey(name);
           cfValues[key] = String(raw.field_value ?? '');
           cfMeta[key] = {
-            fieldName: name,
+            fieldName: name || key,
             fieldType: (raw.field_type as CustomFieldType) || 'text',
             options: Array.isArray(raw.options) ? raw.options.map(String) : [],
             sortOrder: idx,
@@ -1618,6 +1625,164 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
   }
   if (path === '/api/scheduler/run' || path === '/api/repairs/scheduler/run') {
     return jsonResponse({ ok: true, created: [] });
+  }
+
+  // Excel import (preview or commit) in standalone mode
+  if (path === '/api/import-excel' && method === 'POST') {
+    const body = init?.body;
+    const file = body instanceof FormData ? body.get('file') : null;
+    if (!(file instanceof Blob)) {
+      return jsonResponse({ error: 'Aucun fichier Excel fourni.' }, 400);
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return jsonResponse({ error: 'Impossible de lire le fichier Excel.' }, 400);
+    }
+
+    const mode = url.searchParams.get('mode') === 'preview' ? 'preview' : 'commit';
+    const formFields = buildFormFields(store);
+    const parsed = parseVehiclesExcelBytes(bytes, formFields);
+
+    if (mode === 'preview') {
+      return jsonResponse(parsed);
+    }
+
+    if (parsed.validRows.length === 0) {
+      return jsonResponse(
+        {
+          error: 'Aucune ligne valide trouvée dans le fichier Excel.',
+          errors: parsed.errors,
+        },
+        400
+      );
+    }
+
+    const defByKey = new Map(
+      store.customFields
+        .filter((cf) => !cf.fieldKey.startsWith(SYSTEM_FIELD_PREFIX))
+        .map((cf) => [cf.fieldKey, cf])
+    );
+
+    let inserted = 0;
+    let updated = 0;
+
+    for (const row of parsed.validRows) {
+      const existing = store.vehicles.find((v) => v.matricule === row.matricule);
+      if (existing) {
+        if (row.marque_modele) existing.marqueModele = row.marque_modele;
+        if (row.proprietaire) existing.proprietaire = row.proprietaire;
+        if (row.affectation) existing.affectation = row.affectation;
+        if (row.conducteur) existing.conducteur = row.conducteur;
+        if (row.telephone) existing.telephone = row.telephone;
+        if (row.derniere_visite) existing.derniereVisite = row.derniere_visite;
+        if (row.prochaine_visite) existing.prochaineVisite = row.prochaine_visite;
+        if (row.notes) existing.notes = row.notes;
+
+        const nextValues = { ...(existing.customFieldValues ?? {}) };
+        const nextMeta = { ...(existing.customFieldMeta ?? {}) };
+        for (const [key, val] of Object.entries(row.customFields)) {
+          if (val !== '') {
+            nextValues[key] = val;
+          }
+          const def = defByKey.get(key);
+          if (def) {
+            nextMeta[key] = {
+              fieldName: def.fieldName,
+              fieldType: def.fieldType,
+              options: [...def.options],
+              sortOrder: def.sortOrder,
+            };
+          }
+        }
+        existing.customFieldValues = nextValues;
+        existing.customFieldMeta = nextMeta;
+        existing.localUpdatedAt = now.iso;
+        updated++;
+      } else {
+        const cfValues: Record<string, string> = {};
+        const cfMeta: SyncVehiclePayload['customFieldMeta'] = {};
+        for (const [key, val] of Object.entries(row.customFields)) {
+          cfValues[key] = val;
+          const def = defByKey.get(key);
+          if (def) {
+            cfMeta[key] = {
+              fieldName: def.fieldName,
+              fieldType: def.fieldType,
+              options: [...def.options],
+              sortOrder: def.sortOrder,
+            };
+          }
+        }
+        store.vehicles.push({
+          id: allocId(store),
+          syncUid: crypto.randomUUID(),
+          matricule: row.matricule,
+          marqueModele: row.marque_modele,
+          proprietaire: row.proprietaire,
+          affectation: row.affectation,
+          conducteur: row.conducteur,
+          telephone: row.telephone,
+          derniereVisite: row.derniere_visite,
+          prochaineVisite: row.prochaine_visite,
+          updatedDatesAt: '',
+          lastRelanceDate: '',
+          notes: row.notes,
+          customFieldValues: cfValues,
+          customFieldMeta: cfMeta,
+          isDeleted: false,
+          localCreatedAt: now.iso,
+          localUpdatedAt: now.iso,
+        });
+        inserted++;
+      }
+    }
+
+    notifyMutated();
+    return jsonResponse({
+      inserted,
+      updated,
+      errors: parsed.errors,
+      totalValid: parsed.validRows.length,
+    });
+  }
+
+  // Excel export in standalone mode
+  if (path === '/api/export-excel' && method === 'GET') {
+    const formFields = buildFormFields(store);
+    const enriched = store.vehicles
+      .slice()
+      .sort((a, b) => (a.prochaineVisite || '9999').localeCompare(b.prochaineVisite || '9999'))
+      .map((v) => enrichVehicleClient(v, now.dateStr, store.settings, store.customFields));
+    const bytes = buildVehiclesExcelBytes(enriched, formFields);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Response(copy.buffer, {
+      status: 200,
+      headers: {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="visites_techniques_${now.dateStr}.xlsx"`,
+      },
+    });
+  }
+
+  // Excel template export in standalone mode
+  if (path === '/api/export-template' && method === 'GET') {
+    const formFields = buildFormFields(store);
+    const bytes = buildTemplateExcelBytes(formFields);
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return new Response(copy.buffer, {
+      status: 200,
+      headers: {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': 'attachment; filename="modele_import_vehicules.xlsx"',
+      },
+    });
   }
 
   return jsonResponse({ ok: true });

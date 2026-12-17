@@ -30,6 +30,7 @@ import type {
   VehicleFormField,
 } from '../types';
 import {
+  downloadExcelEndpoint,
   formatBytes,
   formatDateTimeFR,
   getCustomFieldTypeLabel,
@@ -1453,13 +1454,19 @@ export function SettingsView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="/api/export-excel"
+            <button
+              type="button"
+              onClick={() => {
+                void downloadExcelEndpoint(
+                  '/api/export-excel',
+                  'visites_techniques.xlsx'
+                );
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
             >
               <Upload className="w-4 h-4 text-slate-600" />
               Exporter Excel (.xlsx)
-            </a>
+            </button>
             <button
               type="button"
               disabled={creatingBackup}
