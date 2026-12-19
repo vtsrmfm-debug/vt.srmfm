@@ -17,7 +17,6 @@ import {
   diffDaysYMD,
   formatDateFR,
   getCasablancaNow,
-  isValidYMD,
   parseTimeHHMM,
   type TriggerType,
 } from './utils.ts';
@@ -49,16 +48,15 @@ function getMotif(
   prochaineVisiteYMD: string
 ): string {
   const dateFR = formatDateFR(prochaineVisiteYMD);
-  const driverLabel = conducteur?.trim() || 'Non renseigné';
   switch (triggerType) {
     case 'J_MINUS_7':
-      return `La visite technique du véhicule ${matricule} (${driverLabel}) arrive à échéance le ${dateFR}.`;
+      return `La visite technique du véhicule ${matricule} (${conducteur}) arrive à échéance le ${dateFR}.`;
     case 'J_MINUS_3':
-      return `Rappel : la visite technique du véhicule ${matricule} (${driverLabel}) est prévue le ${dateFR}.`;
+      return `Rappel : la visite technique du véhicule ${matricule} (${conducteur}) est prévue le ${dateFR}.`;
     case 'JOUR_J':
-      return `La date prévue pour la visite technique du véhicule ${matricule} (${driverLabel}) est arrivée (${dateFR}).`;
+      return `La date prévue pour la visite technique du véhicule ${matricule} (${conducteur}) est arrivée (${dateFR}).`;
     case 'J_PLUS_1':
-      return `Bonjour, les informations relatives à la visite technique du véhicule ${matricule} (conducteur : ${driverLabel}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`;
+      return `Bonjour, les informations relatives à la visite technique du véhicule ${matricule} (conducteur : ${conducteur}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`;
   }
 }
 
@@ -82,7 +80,6 @@ export function evaluateReminders(nowOverride?: CasablancaTime): {
 
   const runTx = db.transaction(() => {
     for (const v of vehicles) {
-      if (!isValidYMD(v.prochaine_visite)) continue;
       const daysRemaining = diffDaysYMD(now.dateStr, v.prochaine_visite);
       let triggerType: TriggerType | null = null;
       let scheduledTime = '09:00';

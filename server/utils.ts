@@ -70,7 +70,6 @@ export function isValidYMD(value: string): boolean {
 }
 
 export function diffDaysYMD(fromYMD: string, toYMD: string): number {
-  if (!isValidYMD(fromYMD) || !isValidYMD(toYMD)) return 999;
   const [fy, fm, fd] = fromYMD.split('-').map(Number);
   const [ty, tm, td] = toYMD.split('-').map(Number);
   const fromUTC = Date.UTC(fy, fm - 1, fd);
@@ -208,15 +207,6 @@ export function computeVehicleStatus(
   color: 'green' | 'orange' | 'red' | 'blue';
   daysRemaining: number;
 } {
-  if (!isValidYMD(prochaineVisiteYMD)) {
-    return {
-      statusCode: 'UP_TO_DATE',
-      statusLabel: 'Visite non planifiée',
-      color: 'blue',
-      daysRemaining: 999,
-    };
-  }
-
   const daysRemaining = diffDaysYMD(todayYMD, prochaineVisiteYMD);
 
   if (daysRemaining < 0) {
@@ -313,8 +303,6 @@ export function buildRepairOutlookBody(params: {
   isReminder?: boolean;
 }): string {
   const affectationLabel = params.affectation?.trim() || 'Non renseignée';
-  const conducteurLabel = params.conducteur?.trim() || 'Non renseigné';
-  const telephoneLabel = params.telephone?.trim() || 'Non renseigné';
   const lines = [
     'Bonjour,',
     '',
@@ -338,9 +326,9 @@ export function buildRepairOutlookBody(params: {
     '',
     `Affectation du véhicule : ${affectationLabel}`,
     '',
-    `Conducteur : ${conducteurLabel}`,
+    `Conducteur : ${params.conducteur}`,
     '',
-    `N° TEL : ${telephoneLabel}`
+    `N° TEL : ${params.telephone}`
   );
 
   return lines.join('\n');
@@ -356,8 +344,6 @@ export function buildMrougeAvisOutlookBody(params: {
   telephone: string;
 }): string {
   const affectationLabel = params.affectation?.trim() || 'Non renseignée';
-  const conducteurLabel = params.conducteur?.trim() || 'Non renseigné';
-  const telephoneLabel = params.telephone?.trim() || 'Non renseigné';
   const lines = [
     'Bonjour,',
     '',
@@ -374,8 +360,8 @@ export function buildMrougeAvisOutlookBody(params: {
   lines.push(
     `Kilométrage : ${formatKilometrage(params.kilometrage)}`,
     `Affectation : ${affectationLabel}`,
-    `Conducteur : ${conducteurLabel}`,
-    `N° TEL : ${telephoneLabel}`,
+    `Conducteur : ${params.conducteur}`,
+    `N° TEL : ${params.telephone}`,
     '',
     'Cordialement.'
   );
@@ -463,11 +449,8 @@ export function buildRepairWhatsAppMessage(params: {
     ].join('\n');
   }
 
-  const greeting = params.conducteur?.trim()
-    ? `Bonjour ${params.conducteur.trim()},`
-    : 'Bonjour,';
   const lines = [
-    greeting,
+    `Bonjour ${params.conducteur},`,
     '',
     `Votre véhicule ${params.matricule} doit être orienté vers le prestataire pour effectuer l'intervention suivante :`,
     '',

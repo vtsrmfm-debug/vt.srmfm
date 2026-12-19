@@ -48,11 +48,6 @@ export class ErrorBoundary extends React.Component<
     const isPermissionError =
       effectiveMsg.toLowerCase().includes('permission') ||
       effectiveMsg.toLowerCase().includes('insufficient');
-    const isFirebaseRelated =
-      Boolean(firestoreInfo) ||
-      isQuotaError ||
-      isPermissionError ||
-      /firebase|firestore/i.test(effectiveMsg);
 
     const upgradeUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
 
@@ -69,9 +64,7 @@ export class ErrorBoundary extends React.Component<
                   ? 'Quota Firebase dépassé'
                   : isPermissionError
                     ? 'Accès Firebase refusé'
-                    : isFirebaseRelated
-                      ? 'Erreur de synchronisation Firebase'
-                      : 'Une erreur est survenue'}
+                    : 'Erreur de synchronisation Firebase'}
               </h1>
               <p className="text-sm text-slate-600 leading-relaxed">
                 {isQuotaError

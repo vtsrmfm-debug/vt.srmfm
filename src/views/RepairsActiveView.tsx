@@ -15,8 +15,6 @@ import {
   formatKilometrageFR,
   getRepairStatusBadgeClasses,
   isTireChangeInterventionClient,
-  normalizeOwnerLabel,
-  SRM_FM_OWNER_LABEL,
 } from '../utils/format';
 
 interface RepairsActiveViewProps {
@@ -37,9 +35,7 @@ export function RepairsActiveView({
   onRefresh,
 }: RepairsActiveViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [ownerFilter, setOwnerFilter] = useState<
-    'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)'
-  >('ALL');
+  const [ownerFilter, setOwnerFilter] = useState<'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'>('ALL');
   const [deletingRequest, setDeletingRequest] = useState<RepairRequest | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
@@ -51,7 +47,7 @@ export function RepairsActiveView({
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return activeRequests.filter((r) => {
-      if (ownerFilter !== 'ALL' && normalizeOwnerLabel(r.proprietaire) !== ownerFilter) {
+      if (ownerFilter !== 'ALL' && r.proprietaire.toUpperCase() !== ownerFilter) {
         return false;
       }
       if (q) {
@@ -105,18 +101,18 @@ export function RepairsActiveView({
           { label: 'Total en cours', value: activeRequests.length, filter: 'ALL' as const },
           {
             label: 'CHAABI LLD',
-            value: activeRequests.filter((r) => normalizeOwnerLabel(r.proprietaire) === 'CHAABI LLD').length,
+            value: activeRequests.filter((r) => r.proprietaire.toUpperCase() === 'CHAABI LLD').length,
             filter: 'CHAABI LLD' as const,
           },
           {
             label: 'WAFA LLD',
-            value: activeRequests.filter((r) => normalizeOwnerLabel(r.proprietaire) === 'WAFA LLD').length,
+            value: activeRequests.filter((r) => r.proprietaire.toUpperCase() === 'WAFA LLD').length,
             filter: 'WAFA LLD' as const,
           },
           {
-            label: SRM_FM_OWNER_LABEL,
-            value: activeRequests.filter((r) => normalizeOwnerLabel(r.proprietaire) === SRM_FM_OWNER_LABEL).length,
-            filter: SRM_FM_OWNER_LABEL as 'SRM-FM (M-rouge)',
+            label: 'M-ROUGE',
+            value: activeRequests.filter((r) => r.proprietaire.toUpperCase() === 'M-ROUGE').length,
+            filter: 'M-ROUGE' as const,
           },
         ].map((card) => (
           <button
@@ -190,7 +186,7 @@ export function RepairsActiveView({
           value={ownerFilter}
           onChange={(e) =>
             setOwnerFilter(
-              e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)'
+              e.target.value as 'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'
             )
           }
           className="px-3 py-2 text-xs sm:text-sm border border-slate-200 rounded-lg bg-slate-50/70 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -198,7 +194,7 @@ export function RepairsActiveView({
           <option value="ALL">Tous les propriétaires</option>
           <option value="CHAABI LLD">CHAABI LLD</option>
           <option value="WAFA LLD">WAFA LLD</option>
-          <option value={SRM_FM_OWNER_LABEL}>{SRM_FM_OWNER_LABEL}</option>
+          <option value="M-ROUGE">M-ROUGE</option>
         </select>
       </div>
 

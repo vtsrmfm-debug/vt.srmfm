@@ -12,19 +12,15 @@ import {
   deleteCustomFieldDefinition,
   getAllCustomFieldDefinitions,
   getAllSettings,
-  getAllVehicleFormFields,
   getBackupFilePath,
   getCustomFieldCatalog,
   getCustomFieldsForVehicle,
   getCustomFieldsMapForAllVehicles,
-  getHiddenSystemFields,
   logHistory,
   type NotificationRow,
   recordSyncDeletion,
   reorderCustomFieldDefinitions,
   replaceVehicleCustomFields,
-  resetDefaultVehicleFormSchema,
-  restoreSystemVehicleField,
   sanitizeCustomFieldsInput,
   updateCustomFieldDefinition,
   updateSettings,
@@ -38,11 +34,7 @@ import {
   buildVehiclesExcelBuffer,
   parseVehiclesExcelBuffer,
 } from './server/excel.ts';
-import {
-  getRepairDashboardSummary,
-  normalizeOwnerValue,
-  registerRepairRoutes,
-} from './server/repairs.ts';
+import { getRepairDashboardSummary, registerRepairRoutes } from './server/repairs.ts';
 import {
   addSseClient,
   broadcastEvent,
@@ -188,111 +180,6 @@ export function createApp() {
     });
   });
 
-  // Unified vehicle form schema (all configurable fields in user's preferred order)
-  app.get('/api/vehicle-form-fields', (_req: Request, res: Response) => {
-    res.json({
-      fields: getAllVehicleFormFields(),
-      hiddenSystemFields: getHiddenSystemFields(),
-    });
-  });
-
-  app.post('/api/vehicle-form-fields', (req: Request, res: Response) => {
-    const body = req.body ?? {};
-    const insertIndex =
-      body.insert_index !== undefined && body.insert_index !== null
-        ? Number(body.insert_index)
-        : undefined;
-    const result = createCustomFieldDefinition({
-      field_name: String(body.field_name ?? ''),
-      field_type: body.field_type,
-      options: Array.isArray(body.options) ? body.options : [],
-      insert_index: insertIndex,
-    });
-    if (result.error) {
-      res.status(result.status ?? 400).json({ error: result.error });
-      return;
-    }
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.status(201).json({
-      definition: result.definition,
-      fields: getAllVehicleFormFields(),
-      hiddenSystemFields: getHiddenSystemFields(),
-    });
-  });
-
-  app.put('/api/vehicle-form-fields/reorder', (req: Request, res: Response) => {
-    const ids = Array.isArray(req.body?.ids)
-      ? req.body.ids.map((x: unknown) => Number(x))
-      : [];
-    const fields = reorderCustomFieldDefinitions(ids);
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({ fields, hiddenSystemFields: getHiddenSystemFields() });
-  });
-
-  app.post('/api/vehicle-form-fields/reset-default', (_req: Request, res: Response) => {
-    const fields = resetDefaultVehicleFormSchema();
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({ fields, hiddenSystemFields: getHiddenSystemFields() });
-  });
-
-  app.post('/api/vehicle-form-fields/restore/:key', (req: Request, res: Response) => {
-    const result = restoreSystemVehicleField(String(req.params.key || ''));
-    if (result.error) {
-      res.status(result.status ?? 400).json({ error: result.error });
-      return;
-    }
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({
-      field: result.field,
-      fields: result.fields ?? getAllVehicleFormFields(),
-      hiddenSystemFields: getHiddenSystemFields(),
-    });
-  });
-
-  app.put('/api/vehicle-form-fields/:id', (req: Request, res: Response) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Identifiant de champ invalide.' });
-      return;
-    }
-    const body = req.body ?? {};
-    const result = updateCustomFieldDefinition(id, {
-      field_name: String(body.field_name ?? ''),
-      field_type: body.field_type,
-      options: Array.isArray(body.options) ? body.options : [],
-    });
-    if (result.error) {
-      res.status(result.status ?? 400).json({ error: result.error });
-      return;
-    }
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({
-      definition: result.definition,
-      fields: getAllVehicleFormFields(),
-      hiddenSystemFields: getHiddenSystemFields(),
-    });
-  });
-
-  app.delete('/api/vehicle-form-fields/:id', (req: Request, res: Response) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      res.status(400).json({ error: 'Identifiant de champ invalide.' });
-      return;
-    }
-    const deleteValues = req.query.keepValues !== '1';
-    const result = deleteCustomFieldDefinition(id, deleteValues);
-    if (result.error) {
-      res.status(result.status ?? 400).json({ error: result.error });
-      return;
-    }
-    broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({
-      deleted: true,
-      fields: getAllVehicleFormFields(),
-      hiddenSystemFields: getHiddenSystemFields(),
-    });
-  });
-
   // Global custom field definitions (shared across all vehicle forms & Settings)
   app.get('/api/custom-field-definitions', (_req: Request, res: Response) => {
     res.json({ definitions: getAllCustomFieldDefinitions() });
@@ -320,9 +207,9 @@ export function createApp() {
     const ids = Array.isArray(req.body?.ids)
       ? req.body.ids.map((x: unknown) => Number(x))
       : [];
-    reorderCustomFieldDefinitions(ids);
+    const definitions = reorderCustomFieldDefinitions(ids);
     broadcastEvent('sync_needed', { entity: 'customField' });
-    res.json({ definitions: getAllCustomFieldDefinitions() });
+    res.json({ definitions });
   });
 
   app.put('/api/custom-field-definitions/:id', (req: Request, res: Response) => {
@@ -429,24 +316,21 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? '').trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? '').trim();
-    const rawProprietaire = String(body.proprietaire ?? '').trim();
-    const proprietaire = normalizeOwnerValue(rawProprietaire) || rawProprietaire.toUpperCase();
+    const proprietaire = String(body.proprietaire ?? '').trim().toUpperCase();
     const affectation = String(body.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? '').trim();
     const telephone = String(body.telephone ?? '').trim();
-    const rawDerniere = String(body.derniere_visite ?? '').trim();
-    const rawProchaine = String(body.prochaine_visite ?? '').trim();
-    const derniereVisite = rawDerniere ? parseFlexibleDate(rawDerniere) : '';
-    const prochaineVisite = rawProchaine ? parseFlexibleDate(rawProchaine) : '';
+    const derniereVisite = parseFlexibleDate(body.derniere_visite);
+    const prochaineVisite = parseFlexibleDate(body.prochaine_visite);
     const notes = String(body.notes ?? '').trim();
 
-    if (!matricule) {
+    if (!matricule || !marqueModele || !conducteur || !telephone) {
       res.status(400).json({
-        error: 'Veuillez renseigner l’immatriculation (matricule) du véhicule.',
+        error: 'Veuillez renseigner le matricule, la marque/modèle, le conducteur et le téléphone.',
       });
       return;
     }
-    if ((rawDerniere && !derniereVisite) || (rawProchaine && !prochaineVisite)) {
+    if (!derniereVisite || !prochaineVisite) {
       res.status(400).json({
         error: 'Veuillez fournir des dates valides pour la dernière et la prochaine visite.',
       });
@@ -489,8 +373,8 @@ export function createApp() {
           affectation,
           conducteur,
           telephone,
-          derniereVisite || '',
-          prochaineVisite || '',
+          derniereVisite,
+          prochaineVisite,
           notes,
           now.iso,
           now.iso
@@ -506,12 +390,12 @@ export function createApp() {
         vehicleId,
         matricule,
         'CREATION',
-        `Véhicule ${matricule}${marqueModele ? ` (${marqueModele})` : ''} ajouté manuellement${conducteur ? ` — Conducteur : ${conducteur}` : ''}`,
+        `Véhicule ${matricule} (${marqueModele}) ajouté manuellement — Conducteur : ${conducteur}`,
         {
           proprietaire,
           affectation,
-          derniere_visite: derniereVisite || '',
-          prochaine_visite: prochaineVisite || '',
+          derniere_visite: derniereVisite,
+          prochaine_visite: prochaineVisite,
           customFieldsCount: customFieldsParsed.fields.length,
         }
       );
@@ -545,21 +429,15 @@ export function createApp() {
     const body = req.body ?? {};
     const matricule = String(body.matricule ?? existing.matricule).trim().toUpperCase();
     const marqueModele = String(body.marque_modele ?? existing.marque_modele).trim();
-    const rawProprietaire = String(body.proprietaire ?? existing.proprietaire ?? '').trim();
-    const proprietaire = normalizeOwnerValue(rawProprietaire) || rawProprietaire.toUpperCase();
+    const proprietaire = String(body.proprietaire ?? existing.proprietaire ?? '').trim().toUpperCase();
     const affectation = String(body.affectation ?? existing.affectation ?? '').trim();
     const conducteur = String(body.conducteur ?? existing.conducteur).trim();
     const telephone = String(body.telephone ?? existing.telephone).trim();
-
-    const rawDerniere =
-      body.derniere_visite !== undefined ? String(body.derniere_visite ?? '').trim() : existing.derniere_visite;
-    const rawProchaine =
-      body.prochaine_visite !== undefined ? String(body.prochaine_visite ?? '').trim() : existing.prochaine_visite;
-    const derniereVisite = rawDerniere ? parseFlexibleDate(rawDerniere) : '';
-    const prochaineVisite = rawProchaine ? parseFlexibleDate(rawProchaine) : '';
+    const derniereVisite = parseFlexibleDate(body.derniere_visite ?? existing.derniere_visite);
+    const prochaineVisite = parseFlexibleDate(body.prochaine_visite ?? existing.prochaine_visite);
     const notes = String(body.notes ?? existing.notes ?? '').trim();
 
-    if (!matricule || (rawDerniere && !derniereVisite) || (rawProchaine && !prochaineVisite)) {
+    if (!matricule || !marqueModele || !conducteur || !telephone || !derniereVisite || !prochaineVisite) {
       res.status(400).json({ error: 'Données véhicule invalides ou incomplètes.' });
       return;
     }
@@ -860,9 +738,8 @@ export function createApp() {
     }
 
     const mode = req.query.mode === 'preview' ? 'preview' : 'commit';
-    const formFields = getAllVehicleFormFields();
     const customDefinitions = getAllCustomFieldDefinitions();
-    const parsed = parseVehiclesExcelBuffer(req.file.buffer, formFields);
+    const parsed = parseVehiclesExcelBuffer(req.file.buffer, customDefinitions);
 
     if (mode === 'preview') {
       res.json(parsed);
@@ -885,20 +762,16 @@ export function createApp() {
     const insertStmt = db.prepare(`
       INSERT INTO vehicles (
         sync_uid, matricule, marque_modele, proprietaire, affectation, conducteur, telephone,
-        derniere_visite, prochaine_visite, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        derniere_visite, prochaine_visite, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const updateStmt = db.prepare(`
       UPDATE vehicles SET
-        marque_modele = CASE WHEN ? != '' THEN ? ELSE marque_modele END,
+        marque_modele = ?,
         proprietaire = CASE WHEN ? != '' THEN ? ELSE proprietaire END,
         affectation = CASE WHEN ? != '' THEN ? ELSE affectation END,
-        conducteur = CASE WHEN ? != '' THEN ? ELSE conducteur END,
-        telephone = CASE WHEN ? != '' THEN ? ELSE telephone END,
-        derniere_visite = CASE WHEN ? != '' THEN ? ELSE derniere_visite END,
-        prochaine_visite = CASE WHEN ? != '' THEN ? ELSE prochaine_visite END,
-        notes = CASE WHEN ? != '' THEN ? ELSE notes END,
-        updated_at = ?
+        conducteur = ?, telephone = ?,
+        derniere_visite = ?, prochaine_visite = ?, updated_at = ?
       WHERE id = ?
     `);
 
@@ -908,21 +781,14 @@ export function createApp() {
         if (existing) {
           updateStmt.run(
             row.marque_modele,
-            row.marque_modele,
             row.proprietaire,
             row.proprietaire,
             row.affectation,
             row.affectation,
             row.conducteur,
-            row.conducteur,
-            row.telephone,
             row.telephone,
             row.derniere_visite,
-            row.derniere_visite,
             row.prochaine_visite,
-            row.prochaine_visite,
-            row.notes,
-            row.notes,
             now.iso,
             existing.id
           );
@@ -932,7 +798,7 @@ export function createApp() {
             customDefinitions,
             now.iso
           );
-          if (row.prochaine_visite && existing.prochaine_visite !== row.prochaine_visite) {
+          if (existing.prochaine_visite !== row.prochaine_visite) {
             db.prepare(
               `UPDATE notifications
                SET status = 'SUPERSEDED', resolved_action = 'CYCLE_REINITIALISE', resolved_at = ?
@@ -952,7 +818,6 @@ export function createApp() {
             row.telephone,
             row.derniere_visite,
             row.prochaine_visite,
-            row.notes,
             now.iso,
             now.iso
           );
@@ -967,7 +832,7 @@ export function createApp() {
             newVehicleId,
             row.matricule,
             'IMPORT_EXCEL',
-            `Importation Excel : véhicule ${row.matricule} intégré${row.conducteur ? ` (${row.conducteur})` : ''}`,
+            `Importation Excel : véhicule ${row.matricule} intégré (${row.conducteur})`,
             {
               proprietaire: row.proprietaire,
               affectation: row.affectation,
@@ -1006,7 +871,7 @@ export function createApp() {
   app.get('/api/export-excel', (_req: Request, res: Response) => {
     const now = getCasablancaNow();
     const settings = getAllSettings();
-    const formFields = getAllVehicleFormFields();
+    const customDefinitions = getAllCustomFieldDefinitions();
     const customFieldsMap = getCustomFieldsMapForAllVehicles();
     const rows = db
       .prepare('SELECT * FROM vehicles ORDER BY prochaine_visite ASC, matricule ASC')
@@ -1015,7 +880,7 @@ export function createApp() {
     const enriched = rows.map((v) =>
       enrichVehicle(v, now.dateStr, settings, customFieldsMap.get(v.id) ?? [])
     );
-    const buffer = buildVehiclesExcelBuffer(enriched, formFields);
+    const buffer = buildVehiclesExcelBuffer(enriched, customDefinitions);
 
     res.setHeader(
       'Content-Type',
@@ -1030,8 +895,8 @@ export function createApp() {
 
   // Download Excel template
   app.get('/api/export-template', (_req: Request, res: Response) => {
-    const formFields = getAllVehicleFormFields();
-    const buffer = buildTemplateExcelBuffer(formFields);
+    const customDefinitions = getAllCustomFieldDefinitions();
+    const buffer = buildTemplateExcelBuffer(customDefinitions);
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

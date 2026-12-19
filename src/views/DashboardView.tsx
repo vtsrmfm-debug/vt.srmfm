@@ -100,16 +100,14 @@ function formatDaysLabel(daysRemaining: number): string {
   return `Retard ${Math.abs(daysRemaining)} j`;
 }
 
-function normalizeOwnerBucket(
-  raw: string
-): 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)' | 'AUTRES' {
+function normalizeOwnerBucket(raw: string): 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE' | 'AUTRES' {
   const norm = String(raw || '')
     .trim()
     .toUpperCase()
     .replace(/\s+/g, ' ');
   if (norm.includes('CHAABI')) return 'CHAABI LLD';
   if (norm.includes('WAFA')) return 'WAFA LLD';
-  if (norm.includes('ROUGE') || norm.includes('SRM')) return 'SRM-FM (M-rouge)';
+  if (norm.includes('ROUGE')) return 'M-ROUGE';
   return 'AUTRES';
 }
 
@@ -152,10 +150,10 @@ export function DashboardView({
   }, [stats]);
 
   const ownerBreakdown = useMemo(() => {
-    const counts: Record<'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)' | 'AUTRES', number> = {
+    const counts: Record<'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE' | 'AUTRES', number> = {
       'CHAABI LLD': 0,
       'WAFA LLD': 0,
-      'SRM-FM (M-rouge)': 0,
+      'M-ROUGE': 0,
       AUTRES: 0,
     };
     for (const v of vehicles) {
@@ -184,10 +182,10 @@ export function DashboardView({
         softBg: 'bg-teal-50',
       },
       {
-        key: 'SRM-FM (M-rouge)',
-        label: 'SRM-FM (M-rouge)',
-        count: counts['SRM-FM (M-rouge)'],
-        pct: Math.round((counts['SRM-FM (M-rouge)'] / total) * 100),
+        key: 'M-ROUGE',
+        label: 'M-ROUGE',
+        count: counts['M-ROUGE'],
+        pct: Math.round((counts['M-ROUGE'] / total) * 100),
         barClass: 'bg-rose-600',
         dotClass: 'bg-rose-600',
         textClass: 'text-rose-700',

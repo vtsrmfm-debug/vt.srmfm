@@ -743,7 +743,7 @@ export function RepairWorkflowModal({
           {stage === 'mrouge_pre_avis' && (
             <div className="space-y-4">
               <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-950">
-                L’avis d’entretien (description des interventions et 3 devis comparatifs) n’a pas encore été établi pour ce véhicule SRM-FM (M-rouge).
+                L’avis d’entretien (description des interventions et 3 devis comparatifs) n’a pas encore été établi pour ce véhicule M-ROUGE.
               </div>
               <div className="flex items-center justify-end gap-2.5">
                 <button
@@ -930,7 +930,7 @@ export function RepairWorkflowModal({
                       if (!hasRecipients) {
                         e.preventDefault();
                         setError(
-                          'Aucun destinataire Outlook configuré pour SRM-FM (M-rouge). Configurez les adresses dans Paramètres.'
+                          'Aucun destinataire Outlook configuré pour M-ROUGE. Configurez les adresses dans Paramètres.'
                         );
                         return;
                       }

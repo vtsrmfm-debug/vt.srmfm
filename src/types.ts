@@ -29,17 +29,6 @@ export interface CasablancaTime {
 
 export type CustomFieldType = 'text' | 'number' | 'date' | 'phone' | 'select' | 'boolean';
 
-export type SystemVehicleFieldName =
-  | 'matricule'
-  | 'marque_modele'
-  | 'proprietaire'
-  | 'affectation'
-  | 'conducteur'
-  | 'telephone'
-  | 'derniere_visite'
-  | 'prochaine_visite'
-  | 'notes';
-
 export interface CustomFieldDefinition {
   id: number;
   field_key: string;
@@ -48,20 +37,6 @@ export interface CustomFieldDefinition {
   options: string[];
   sort_order: number;
   usage_count?: number;
-}
-
-export interface VehicleFormField extends CustomFieldDefinition {
-  is_system: boolean;
-  system_field: SystemVehicleFieldName | null;
-  is_required?: boolean;
-}
-
-export interface HiddenSystemField {
-  field_key: string;
-  field_name: string;
-  field_type: CustomFieldType;
-  options: string[];
-  system_field: SystemVehicleFieldName;
 }
 
 export interface VehicleCustomField {

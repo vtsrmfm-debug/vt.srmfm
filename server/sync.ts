@@ -378,8 +378,6 @@ export function applyRemoteSync(payload: {
 
   const nowIso = getCasablancaNow().iso;
 
-  let hasRemoteSystemFields = false;
-
   const tx = db.transaction(() => {
     // 1. Custom field definitions
     for (const cf of Array.isArray(payload.customFields) ? payload.customFields : []) {
@@ -406,10 +404,6 @@ export function applyRemoteSync(payload: {
         continue;
       }
 
-      if (fieldKey.startsWith('__sys_')) {
-        hasRemoteSystemFields = true;
-      }
-
       const remoteUpdatedAt = String(cf.localUpdatedAt || '');
       if (localDelAt && localDelAt > remoteUpdatedAt) {
         continue;
@@ -418,21 +412,9 @@ export function applyRemoteSync(payload: {
 
       const fieldName = String(cf.fieldName || fieldKey).trim() || fieldKey;
       const fieldType = cf.fieldType || 'text';
-      const rawOptions = Array.isArray(cf.options)
-        ? cf.options.map((x) => String(x ?? '').trim()).filter(Boolean)
-        : [];
-      const normalizedOptions =
-        fieldKey === '__sys_proprietaire'
-          ? Array.from(
-              new Set(
-                rawOptions.map((opt) => {
-                  const u = opt.toUpperCase();
-                  return u.includes('ROUGE') || u.includes('SRM') ? 'SRM-FM (M-rouge)' : opt;
-                })
-              )
-            )
-          : rawOptions;
-      const optionsJson = JSON.stringify(normalizedOptions);
+      const optionsJson = JSON.stringify(
+        Array.isArray(cf.options) ? cf.options.map((x) => String(x ?? '').trim()).filter(Boolean) : []
+      );
       const sortOrder = Number.isFinite(Number(cf.sortOrder)) ? Number(cf.sortOrder) : 0;
 
       if (!existingDef) {
@@ -453,7 +435,7 @@ export function applyRemoteSync(payload: {
       } else if (isRemoteNewer(remoteUpdatedAt, existingDef.updated_at)) {
         db.prepare(
           `UPDATE custom_field_definitions
-           SET field_name = ?, field_type = ?, options_json = ?, sort_order = ?, is_active = 1, updated_at = ?
+           SET field_name = ?, field_type = ?, options_json = ?, sort_order = ?, updated_at = ?
            WHERE id = ?`
         ).run(
           fieldName,
@@ -465,10 +447,6 @@ export function applyRemoteSync(payload: {
         );
         changedCustomFields = true;
       }
-    }
-
-    if (hasRemoteSystemFields) {
-      setSyncMeta('default_form_schema_v1_seeded', '1');
     }
 
     // 2. Vehicles
@@ -525,12 +503,7 @@ export function applyRemoteSync(payload: {
       });
 
       const marqueModele = String(rv.marqueModele ?? '');
-      const rawProp = String(rv.proprietaire ?? '').trim();
-      const rawPropUpper = rawProp.toUpperCase();
-      const proprietaire =
-        rawPropUpper.includes('ROUGE') || rawPropUpper.includes('SRM')
-          ? 'SRM-FM (M-rouge)'
-          : rawProp;
+      const proprietaire = String(rv.proprietaire ?? '');
       const affectation = String(rv.affectation ?? '');
       const conducteur = String(rv.conducteur ?? '');
       const telephone = String(rv.telephone ?? '');
@@ -713,25 +686,22 @@ export function applyRemoteSync(payload: {
 
       const ownerNorm = String(rr.proprietaire || '').trim().toUpperCase();
       const recConfig =
-        ownerNorm.includes('CHAABI')
+        ownerNorm === 'CHAABI LLD'
           ? parseRecipientConfig(
               currentSettings.chaabi_recipients_json,
               currentSettings.chaabi_lld_emails
             )
-          : ownerNorm.includes('WAFA')
+          : ownerNorm === 'WAFA LLD'
             ? parseRecipientConfig(
                 currentSettings.wafa_recipients_json,
                 currentSettings.wafa_lld_emails
               )
-            : ownerNorm.includes('ROUGE') || ownerNorm.includes('SRM')
+            : ownerNorm === 'M-ROUGE'
               ? parseRecipientConfig(currentSettings.mrouge_recipients_json)
               : { to: [], cc: [], bcc: [] };
 
       const marqueModele = String(rr.marqueModele ?? '');
-      const proprietaire =
-        ownerNorm.includes('ROUGE') || ownerNorm.includes('SRM')
-          ? 'SRM-FM (M-rouge)'
-          : String(rr.proprietaire ?? '');
+      const proprietaire = String(rr.proprietaire ?? '');
       const affectation = String(rr.affectation ?? '');
       const conducteur = String(rr.conducteur ?? '');
       const telephone = String(rr.telephone ?? '');

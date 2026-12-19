@@ -144,15 +144,9 @@ export interface SyncSnapshot {
 }
 
 export interface RemoteCache {
-  vehicles: Map<
-    string,
-    SyncVehiclePayload & { createdAt?: Timestamp | null; missingLocalCreatedAt?: boolean }
-  >;
+  vehicles: Map<string, SyncVehiclePayload & { createdAt?: Timestamp | null }>;
   customFields: Map<string, SyncCustomFieldPayload & { createdAt?: Timestamp | null }>;
-  repairRequests: Map<
-    string,
-    SyncRepairRequestPayload & { createdAt?: Timestamp | null; missingLocalCreatedAt?: boolean }
-  >;
+  repairRequests: Map<string, SyncRepairRequestPayload & { createdAt?: Timestamp | null }>;
   settings: (SyncSettingsPayload & { createdAt?: Timestamp | null }) | null;
 }
 
@@ -371,17 +365,6 @@ function stripTimestamps<T extends Record<string, unknown>>(obj: T): string {
   return JSON.stringify(clone);
 }
 
-function omitKeys<T extends Record<string, unknown>>(
-  obj: T,
-  keys: string[]
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...obj };
-  for (const key of keys) {
-    delete out[key];
-  }
-  return out;
-}
-
 export async function ensureUserProfile(user: User): Promise<void> {
   if (!VALID_ID_RE.test(user.uid)) return;
   const path = `users/${user.uid}`;
@@ -450,10 +433,7 @@ export function subscribeToRemoteCollections(
     query(collection(db, 'users', uid, 'vehicles'), where('ownerId', '==', uid), limit(500)),
     (snapshot) => {
       if (snapshot.metadata.hasPendingWrites) return;
-      const nextMap = new Map<
-        string,
-        SyncVehiclePayload & { createdAt?: Timestamp | null; missingLocalCreatedAt?: boolean }
-      >();
+      const nextMap = new Map<string, SyncVehiclePayload & { createdAt?: Timestamp | null }>();
       for (const docSnap of snapshot.docs) {
         const d = docSnap.data();
         nextMap.set(docSnap.id, {
@@ -475,7 +455,6 @@ export function subscribeToRemoteCollections(
           localCreatedAt: String(d.localCreatedAt || ''),
           localUpdatedAt: String(d.localUpdatedAt || ''),
           createdAt: (d.createdAt as Timestamp | null) ?? null,
-          missingLocalCreatedAt: typeof d.localCreatedAt !== 'string',
         });
       }
       cache.vehicles = nextMap;
@@ -528,10 +507,7 @@ export function subscribeToRemoteCollections(
     ),
     (snapshot) => {
       if (snapshot.metadata.hasPendingWrites) return;
-      const nextMap = new Map<
-        string,
-        SyncRepairRequestPayload & { createdAt?: Timestamp | null; missingLocalCreatedAt?: boolean }
-      >();
+      const nextMap = new Map<string, SyncRepairRequestPayload & { createdAt?: Timestamp | null }>();
       for (const docSnap of snapshot.docs) {
         const d = docSnap.data();
         nextMap.set(docSnap.id, {
@@ -571,7 +547,6 @@ export function subscribeToRemoteCollections(
           localCreatedAt: String(d.localCreatedAt || ''),
           localUpdatedAt: String(d.localUpdatedAt || ''),
           createdAt: (d.createdAt as Timestamp | null) ?? null,
-          missingLocalCreatedAt: typeof d.localCreatedAt !== 'string',
         });
       }
       cache.repairRequests = nextMap;
@@ -640,12 +615,8 @@ export async function applyRemoteCacheToLocal(cache: RemoteCache): Promise<{
     return applyRemoteCacheToStandalone(cache);
   }
 
-  const stripCreatedAt = <
-    T extends { createdAt?: Timestamp | null; missingLocalCreatedAt?: boolean },
-  >(
-    item: T
-  ) => {
-    const { createdAt: _ignored, missingLocalCreatedAt: _ignoredMissing, ...rest } = item;
+  const stripCreatedAt = <T extends { createdAt?: Timestamp | null }>(item: T) => {
+    const { createdAt: _ignored, ...rest } = item;
     return rest;
   };
 
@@ -739,13 +710,8 @@ export async function pushLocalSnapshotToFirestore(
     }
 
     const path = `users/${uid}/customFields/${cf.fieldKey}`;
-    const docRef = doc(db, 'users', uid, 'customFields', cf.fieldKey);
     try {
-      if (remote) {
-        await updateDoc(docRef, omitKeys(payload, ['ownerId', 'fieldKey', 'createdAt']));
-      } else {
-        await setDoc(docRef, payload);
-      }
+      await setDoc(doc(db, 'users', uid, 'customFields', cf.fieldKey), payload);
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, remote ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -761,11 +727,14 @@ export async function pushLocalSnapshotToFirestore(
 
     const path = `users/${uid}/customFields/${del.syncUid}`;
     try {
-      await updateDoc(doc(db, 'users', uid, 'customFields', del.syncUid), {
-        isDeleted: true,
-        localUpdatedAt: clampStr(del.deletedAt, 40),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'users', uid, 'customFields', del.syncUid),
+        normalizeCustomFieldForFirestore(
+          { ...remote, isDeleted: true, localUpdatedAt: del.deletedAt },
+          uid,
+          remote.createdAt
+        )
+      );
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -779,13 +748,11 @@ export async function pushLocalSnapshotToFirestore(
     if (remote && !remote.createdAt) continue;
     if (remote && remote.localUpdatedAt > v.localUpdatedAt) continue;
 
-    const preservedLocalCreated =
-      remote && remote.localCreatedAt ? remote.localCreatedAt : v.localCreatedAt;
     const payload = normalizeVehicleForFirestore(
       v,
       uid,
       remote?.createdAt ?? null,
-      preservedLocalCreated
+      remote?.localCreatedAt ?? v.localCreatedAt
     );
     if (remote) {
       const remoteNorm = normalizeVehicleForFirestore(remote, uid, remote.createdAt);
@@ -793,17 +760,8 @@ export async function pushLocalSnapshotToFirestore(
     }
 
     const path = `users/${uid}/vehicles/${v.syncUid}`;
-    const docRef = doc(db, 'users', uid, 'vehicles', v.syncUid);
     try {
-      if (remote) {
-        const keysToOmit = ['ownerId', 'syncUid', 'createdAt'];
-        if (remote.localCreatedAt && !remote.missingLocalCreatedAt) {
-          keysToOmit.push('localCreatedAt');
-        }
-        await updateDoc(docRef, omitKeys(payload, keysToOmit));
-      } else {
-        await setDoc(docRef, payload);
-      }
+      await setDoc(doc(db, 'users', uid, 'vehicles', v.syncUid), payload);
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, remote ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -819,15 +777,15 @@ export async function pushLocalSnapshotToFirestore(
 
     const path = `users/${uid}/vehicles/${del.syncUid}`;
     try {
-      const patch: Record<string, unknown> = {
-        isDeleted: true,
-        localUpdatedAt: clampStr(del.deletedAt, 40),
-        updatedAt: serverTimestamp(),
-      };
-      if (remote.missingLocalCreatedAt) {
-        patch.localCreatedAt = clampStr(remote.localCreatedAt, 40);
-      }
-      await updateDoc(doc(db, 'users', uid, 'vehicles', del.syncUid), patch);
+      await setDoc(
+        doc(db, 'users', uid, 'vehicles', del.syncUid),
+        normalizeVehicleForFirestore(
+          { ...remote, isDeleted: true, localUpdatedAt: del.deletedAt },
+          uid,
+          remote.createdAt,
+          remote.localCreatedAt
+        )
+      );
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -842,13 +800,11 @@ export async function pushLocalSnapshotToFirestore(
     if (remote && remote.localUpdatedAt > rr.localUpdatedAt) continue;
     if (remote && remote.status === 'CLOTUREE' && !isAdminUser) continue;
 
-    const preservedLocalCreated =
-      remote && remote.localCreatedAt ? remote.localCreatedAt : rr.localCreatedAt;
     const payload = normalizeRepairForFirestore(
       rr,
       uid,
       remote?.createdAt ?? null,
-      preservedLocalCreated
+      remote?.localCreatedAt ?? rr.localCreatedAt
     );
     if (remote) {
       const remoteNorm = normalizeRepairForFirestore(remote, uid, remote.createdAt);
@@ -856,17 +812,8 @@ export async function pushLocalSnapshotToFirestore(
     }
 
     const path = `users/${uid}/repairRequests/${rr.syncUid}`;
-    const docRef = doc(db, 'users', uid, 'repairRequests', rr.syncUid);
     try {
-      if (remote) {
-        const keysToOmit = ['ownerId', 'syncUid', 'createdAt'];
-        if (remote.localCreatedAt && !remote.missingLocalCreatedAt) {
-          keysToOmit.push('localCreatedAt');
-        }
-        await updateDoc(docRef, omitKeys(payload, keysToOmit));
-      } else {
-        await setDoc(docRef, payload);
-      }
+      await setDoc(doc(db, 'users', uid, 'repairRequests', rr.syncUid), payload);
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, remote ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -883,15 +830,15 @@ export async function pushLocalSnapshotToFirestore(
 
     const path = `users/${uid}/repairRequests/${del.syncUid}`;
     try {
-      const patch: Record<string, unknown> = {
-        isDeleted: true,
-        localUpdatedAt: clampStr(del.deletedAt, 40),
-        updatedAt: serverTimestamp(),
-      };
-      if (remote.missingLocalCreatedAt) {
-        patch.localCreatedAt = clampStr(remote.localCreatedAt, 40);
-      }
-      await updateDoc(doc(db, 'users', uid, 'repairRequests', del.syncUid), patch);
+      await setDoc(
+        doc(db, 'users', uid, 'repairRequests', del.syncUid),
+        normalizeRepairForFirestore(
+          { ...remote, isDeleted: true, localUpdatedAt: del.deletedAt },
+          uid,
+          remote.createdAt,
+          remote.localCreatedAt
+        )
+      );
       writeCount++;
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -901,11 +848,7 @@ export async function pushLocalSnapshotToFirestore(
   // 4. Settings
   const localSettings = snapshot.settings;
   const remoteSettings = cache.settings;
-  if (
-    !remoteSettings ||
-    (!remoteSettings.localUpdatedAt && localSettings.localUpdatedAt) ||
-    (localSettings.localUpdatedAt && localSettings.localUpdatedAt > remoteSettings.localUpdatedAt)
-  ) {
+  if (!remoteSettings || (!remoteSettings.localUpdatedAt && localSettings.localUpdatedAt) || (localSettings.localUpdatedAt && localSettings.localUpdatedAt > remoteSettings.localUpdatedAt)) {
     if (!remoteSettings || remoteSettings.createdAt) {
       const effectiveLocalUpdated =
         localSettings.localUpdatedAt || new Date().toISOString().slice(0, 19);
@@ -923,13 +866,8 @@ export async function pushLocalSnapshotToFirestore(
           );
       if (shouldWrite) {
         const path = `users/${uid}/settings/app`;
-        const docRef = doc(db, 'users', uid, 'settings', 'app');
         try {
-          if (remoteSettings) {
-            await updateDoc(docRef, omitKeys(payload, ['ownerId', 'createdAt']));
-          } else {
-            await setDoc(docRef, payload);
-          }
+          await setDoc(doc(db, 'users', uid, 'settings', 'app'), payload);
           writeCount++;
         } catch (err) {
           handleFirestoreError(

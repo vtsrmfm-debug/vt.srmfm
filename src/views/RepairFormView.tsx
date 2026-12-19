@@ -40,13 +40,11 @@ const PRESTATIONS_OPTIONS = [
   'Autre intervention',
 ];
 
-function normalizeOwnerUI(
-  raw: string | undefined
-): 'CHAABI LLD' | 'WAFA LLD' | 'SRM-FM (M-rouge)' | '' {
+function normalizeOwnerUI(raw: string | undefined): 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE' | '' {
   const val = String(raw || '').trim().toUpperCase();
   if (val.includes('CHAABI')) return 'CHAABI LLD';
   if (val.includes('WAFA')) return 'WAFA LLD';
-  if (val.includes('ROUGE') || val.includes('SRM')) return 'SRM-FM (M-rouge)';
+  if (val.includes('ROUGE')) return 'M-ROUGE';
   return '';
 }
 
@@ -191,7 +189,7 @@ export function RepairFormView({
     }
     if (!effectiveOwner) {
       setError(
-        'Le propriétaire de ce véhicule doit être renseigné (CHAABI LLD, WAFA LLD ou SRM-FM (M-rouge)) dans la fiche du véhicule.'
+        'Le propriétaire de ce véhicule doit être renseigné (CHAABI LLD, WAFA LLD ou M-ROUGE) dans la fiche du véhicule.'
       );
       return;
     }
@@ -412,7 +410,7 @@ export function RepairFormView({
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1.5">
-            Sélectionnez un véhicule pour déclencher automatiquement le circuit de traitement (CHAABI LLD, WAFA LLD ou SRM-FM (M-rouge))
+            Sélectionnez un véhicule pour déclencher automatiquement le circuit de traitement (CHAABI LLD, WAFA LLD ou M-ROUGE)
           </p>
         </div>
 
@@ -718,8 +716,8 @@ export function RepairFormView({
               'Circuit 1 : CHAABI LLD (Envoi Outlook puis suivi Bon de commande)'}
             {effectiveOwner === 'WAFA LLD' &&
               'Circuit 2 : WAFA LLD (Prestataire puis orientation conducteur WhatsApp)'}
-            {effectiveOwner === 'SRM-FM (M-rouge)' &&
-              "Circuit 3 : SRM-FM (M-rouge) (Avis d'entretien, 3 devis comparatifs & PDF)"}
+            {effectiveOwner === 'M-ROUGE' &&
+              "Circuit 3 : M-ROUGE (Avis d'entretien, 3 devis comparatifs & PDF)"}
             {!effectiveOwner && 'Sélectionnez un véhicule pour activer le circuit correspondant.'}
           </div>
 
@@ -749,7 +747,7 @@ export function RepairFormView({
             )}
 
             {/* Circuit-specific second button */}
-            {effectiveOwner === 'SRM-FM (M-rouge)' ? (
+            {effectiveOwner === 'M-ROUGE' ? (
               <button
                 type="button"
                 disabled={!isSavedAndLocked}
