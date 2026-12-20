@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { RepairRequest, Vehicle } from '../types';
 import { isTireChangeInterventionClient } from '../utils/format';
+import { isWafaTireOnlyRequest } from '../../shared/messages';
 
 interface RepairFormViewProps {
   vehicles: Vehicle[];
@@ -138,6 +139,7 @@ export function RepairFormView({
       : selectedPrestation.trim();
 
   const isTireChange = isTireChangeInterventionClient(effectiveNature);
+  const isWafaTireOnly = isWafaTireOnlyRequest(effectiveOwner, effectiveNature);
 
   const matchingVehicles = useMemo(() => {
     const q = matriculeSearch.trim().toUpperCase();
@@ -225,7 +227,7 @@ export function RepairFormView({
           nature_intervention: effectiveNature,
           tire_reference: isTireChange ? tireReference.trim() : '',
           kilometrage: Math.round(kmNum),
-          prestataire: effectiveOwner === 'WAFA LLD' ? prestataire.trim() : '',
+          prestataire: effectiveOwner === 'WAFA LLD' && !isWafaTireOnly ? prestataire.trim() : '',
         }),
       });
       const data = await res.json();
@@ -274,7 +276,7 @@ export function RepairFormView({
     if (!chaabiHasRecipients) {
       e.preventDefault();
       setError(
-        'Aucun destinataire Outlook configuré pour CHAABI LLD. Configurez les champs À, Cc ou Cci dans Paramètres.'
+        `Aucun destinataire Outlook configuré pour ${effectiveOwner || savedRequest.proprietaire}. Configurez les champs À, Cc ou Cci dans Paramètres.`
       );
       return;
     }
@@ -393,8 +395,38 @@ export function RepairFormView({
   };
 
   const isSavedAndLocked = Boolean(savedRequest && isLocked);
+  const wafaTireAwaitingResponse = Boolean(
+    isWafaTireOnly &&
+      savedRequest &&
+      savedRequest.status === 'EN_ATTENTE_REPONSE' &&
+      !savedRequest.response_received
+  );
+  const wafaTireNeedsOutlook = Boolean(
+    isWafaTireOnly &&
+      isSavedAndLocked &&
+      savedRequest &&
+      !savedRequest.outlook_sent_confirmed &&
+      !savedRequest.response_received &&
+      savedRequest.status === 'DEMANDE_ENREGISTREE'
+  );
+  const wafaTireReadyForProvider = Boolean(
+    isWafaTireOnly &&
+      savedRequest &&
+      (Boolean(savedRequest.response_received) ||
+        savedRequest.status === 'CONDUCTEUR_A_INFORMER' ||
+        savedRequest.status === 'PRESTATAIRE_RENSEIGNE' ||
+        savedRequest.status === 'CONDUCTEUR_INFORME')
+  );
+  const showWafaProviderBlock = Boolean(
+    savedRequest &&
+      effectiveOwner === 'WAFA LLD' &&
+      (!isWafaTireOnly || wafaTireReadyForProvider)
+  );
   const wafaCanSendWhatsapp =
-    effectiveOwner === 'WAFA LLD' && isSavedAndLocked && prestataire.trim().length > 0;
+    effectiveOwner === 'WAFA LLD' &&
+    (!isWafaTireOnly || wafaTireReadyForProvider) &&
+    isSavedAndLocked &&
+    prestataire.trim().length > 0;
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -680,8 +712,8 @@ export function RepairFormView({
           )}
         </div>
 
-        {/* WAFA LLD Conditional Prestataire Field (appears automatically after ENREGISTRER) */}
-        {effectiveOwner === 'WAFA LLD' && savedRequest && (
+        {/* WAFA LLD Conditional Prestataire Field (classic after ENREGISTRER; tire-only after WAFA response) */}
+        {showWafaProviderBlock && (
           <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 sm:p-5 space-y-2.5">
             <label className="block text-xs font-bold text-indigo-950 uppercase tracking-wider">
               PRESTATAIRE :
@@ -715,7 +747,9 @@ export function RepairFormView({
             {effectiveOwner === 'CHAABI LLD' &&
               'Circuit 1 : CHAABI LLD (Envoi Outlook puis suivi Bon de commande)'}
             {effectiveOwner === 'WAFA LLD' &&
-              'Circuit 2 : WAFA LLD (Prestataire puis orientation conducteur WhatsApp)'}
+              (isWafaTireOnly
+                ? 'Circuit 2 : WAFA LLD — Changement exclusif des pneus (Envoi Outlook puis attente de réponse)'
+                : 'Circuit 2 : WAFA LLD (Prestataire puis orientation conducteur WhatsApp)')}
             {effectiveOwner === 'M-ROUGE' &&
               "Circuit 3 : M-ROUGE (Avis d'entretien, 3 devis comparatifs & PDF)"}
             {!effectiveOwner && 'Sélectionnez un véhicule pour activer le circuit correspondant.'}
@@ -762,6 +796,34 @@ export function RepairFormView({
                   <FileText className="w-3.5 h-3.5" />
                 )}
                 ÉTABLIR AVIS D’ENTRETIEN
+              </button>
+            ) : wafaTireNeedsOutlook && savedRequest ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={chaabiHasRecipients ? savedRequest.outlookMailtoUrl || '#' : '#'}
+                  onClick={handleChaabiOpenOutlook}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  ENVOYER MESSAGE VIA OUTLOOK
+                </a>
+                {!chaabiHasRecipients && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="text-xs font-medium text-amber-800 underline"
+                  >
+                    Configurer destinataires
+                  </button>
+                )}
+              </div>
+            ) : wafaTireAwaitingResponse ? (
+              <button
+                type="button"
+                onClick={onNavigateActiveList}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg"
+              >
+                En attente de réponse WAFA LLD
               </button>
             ) : effectiveOwner === 'WAFA LLD' ? (
               wafaCanSendWhatsapp ? (
@@ -860,7 +922,9 @@ export function RepairFormView({
                   Votre demande est en cours de traitement.
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Le courriel a été envoyé via Outlook à CHAABI LLD. Vous pouvez suivre l’attente du bon de commande dans la liste des demandes en cours.
+                  {effectiveOwner === 'WAFA LLD'
+                    ? 'Le courriel a été envoyé via Outlook à WAFA LLD. Vous pouvez suivre l’attente de réponse dans la liste des demandes en cours.'
+                    : 'Le courriel a été envoyé via Outlook à CHAABI LLD. Vous pouvez suivre l’attente du bon de commande dans la liste des demandes en cours.'}
                 </p>
               </div>
             </div>

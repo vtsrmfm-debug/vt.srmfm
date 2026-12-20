@@ -1,6 +1,6 @@
 export type MessageTriggerType = 'J_MINUS_7' | 'J_MINUS_3' | 'JOUR_J' | 'J_PLUS_1';
 
-export type RepairReminderPhase = 'ATTENTE_BC' | 'ACTION_WHATSAPP';
+export type RepairReminderPhase = 'ATTENTE_BC' | 'ACTION_WHATSAPP' | 'ATTENTE_REPONSE_WAFA';
 
 export type MessageOwnerCode = 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE' | '';
 
@@ -50,6 +50,16 @@ export function isTireChangeMessageIntervention(natureIntervention: string | nul
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
   return norm === 'changement de pneus';
+}
+
+export function isWafaTireOnlyRequest(
+  proprietaire: string | null | undefined,
+  natureIntervention: string | null | undefined
+): boolean {
+  return (
+    normalizeMessageOwner(proprietaire) === 'WAFA LLD' &&
+    isTireChangeMessageIntervention(natureIntervention)
+  );
 }
 
 /**
@@ -159,6 +169,7 @@ export function buildRepairOutlookBody(params: {
   conducteur: string;
   telephone: string;
   isReminder?: boolean;
+  awaitingResponse?: boolean;
 }): string {
   const plate = cleanText(params.matricule);
   const intervention = cleanText(params.natureIntervention);
@@ -171,7 +182,9 @@ export function buildRepairOutlookBody(params: {
     'Bonjour,',
     '',
     params.isReminder
-      ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente du bon de commande.`
+      ? params.awaitingResponse
+        ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente de votre réponse.`
+        : `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente du bon de commande.`
       : `Nous avons l'honneur de vous demander de bien vouloir intervenir pour effectuer l'entretien/la réparation du véhicule ${plate}.`,
     '',
     `Entretien demandé : ${intervention}`,
@@ -267,6 +280,9 @@ export function buildRepairReminderMessage(
   matricule: string
 ): string {
   const plate = cleanText(matricule);
+  if (phase === 'ATTENTE_REPONSE_WAFA') {
+    return `RAPPEL : Vérifier la réception de la réponse de WAFA LLD concernant la demande de changement des pneus du véhicule ${plate}.`;
+  }
   return phase === 'ATTENTE_BC'
     ? `RAPPEL : Vérifier la réception du bon de commande pour la réparation du véhicule ${plate}.`
     : `ACTION REQUISE : Envoyer le bon de commande ou les instructions au conducteur du véhicule ${plate}.`;

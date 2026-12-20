@@ -19,6 +19,7 @@ import {
   formatKilometrageFR,
   getRepairStatusBadgeClasses,
 } from '../utils/format';
+import { isWafaTireOnlyRequest } from '../../shared/messages';
 
 interface RepairWorkflowModalProps {
   open: boolean;
@@ -36,6 +37,11 @@ type WorkflowStage =
   | 'chaabi_case_b_ask_reminder'
   | 'chaabi_case_b_send_reminder'
   | 'chaabi_reminder_sent_done'
+  | 'wafa_tire_send_outlook'
+  | 'wafa_ask_response'
+  | 'wafa_case_b_ask_reminder'
+  | 'wafa_case_b_send_reminder'
+  | 'wafa_reminder_sent_done'
   | 'wafa_step'
   | 'mrouge_pre_avis'
   | 'mrouge_outlook_send'
@@ -93,12 +99,31 @@ export function RepairWorkflowModal({
         setStage('chaabi_ask_bc');
       }
     } else if (owner === 'WAFA LLD') {
+      const isWafaTireOnly = isWafaTireOnlyRequest(
+        request.proprietaire,
+        request.nature_intervention
+      );
       if (
         request.whatsapp_sent_confirmed === 1 ||
         request.status === 'CONDUCTEUR_INFORME' ||
         request.status === 'ORIENTE_PRESTATAIRE'
       ) {
         setStage('ask_close');
+      } else if (isWafaTireOnly) {
+        if (
+          request.response_received === 1 ||
+          request.status === 'CONDUCTEUR_A_INFORMER' ||
+          request.status === 'PRESTATAIRE_RENSEIGNE'
+        ) {
+          setStage('wafa_step');
+        } else if (
+          request.status === 'DEMANDE_ENREGISTREE' &&
+          !request.outlook_sent_confirmed
+        ) {
+          setStage('wafa_tire_send_outlook');
+        } else {
+          setStage('wafa_ask_response');
+        }
       } else {
         setStage('wafa_step');
       }
@@ -134,6 +159,28 @@ export function RepairWorkflowModal({
       setCurrentReq(data.request);
       await onRefresh();
       setStage('chaabi_case_a_whatsapp');
+    } catch {
+      setError('Erreur de connexion au serveur.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWafaResponseOui = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/repairs/${currentReq.id}/mark-response-received`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Impossible de mettre à jour la réception de la réponse.');
+        return;
+      }
+      setCurrentReq(data.request);
+      await onRefresh();
+      setStage('wafa_step');
     } catch {
       setError('Erreur de connexion au serveur.');
     } finally {
@@ -639,6 +686,314 @@ export function RepairWorkflowModal({
                   <div className="font-semibold">Rappel envoyé avec succès.</div>
                   <p className="text-xs text-emerald-800 mt-1">
                     La demande reste active dans la liste en attente du bon de commande (total rappels :{' '}
+                    <span className="font-mono-tabular font-semibold">{currentReq.reminder_count}</span>).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  FERMER ET QUITTER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onReturnToDashboard();
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                >
+                  RETOUR À LA PAGE PRINCIPALE
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* WAFA LLD (changement exclusif des pneus) — Envoi initial Outlook */}
+          {stage === 'wafa_tire_send_outlook' && (() => {
+            const hasRecipients =
+              currentReq.outlookRecipients.length > 0 ||
+              currentReq.outlookCc.length > 0 ||
+              currentReq.outlookBcc.length > 0;
+
+            return (
+              <div className="space-y-4">
+                <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-950">
+                  Demande de changement exclusif des pneus (WAFA LLD). Transmettez d’abord la demande par e-mail via Outlook pour passer au statut « En attente de réponse ».
+                </div>
+
+                {renderOutlookRecipientsSummary(
+                  currentReq.outlookRecipients,
+                  currentReq.outlookCc,
+                  currentReq.outlookBcc,
+                  currentReq.outlookSubject
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {currentReq.outlookWebUrl && hasRecipients && (
+                    <a
+                      href={currentReq.outlookWebUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void handleRecordOutlookOpen(false)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Ouvrir dans Outlook Web
+                    </a>
+                  )}
+                  <a
+                    href={`/api/repairs/${currentReq.id}/outlook-eml`}
+                    onClick={() => void handleRecordOutlookOpen(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Télécharger brouillon (.eml)
+                  </a>
+                </div>
+
+                {outlookOpened && (
+                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5 text-xs text-amber-950">
+                    <div className="font-semibold">
+                      Avez-vous cliqué sur « Envoyer » dans Outlook ?
+                    </div>
+                    <p className="text-amber-900">
+                      Confirmez ci-dessous uniquement après avoir envoyé le courriel à WAFA LLD.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOutlookOpened(false)}
+                        className="px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        Pas encore envoyé
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleConfirmManualOutlook(false, 'wafa_ask_response')
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {busy ? 'Validation...' : 'J’ai envoyé le courriel — Confirmer'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                  >
+                    FERMER
+                  </button>
+                  <a
+                    href={hasRecipients ? currentReq.outlookMailtoUrl || '#' : '#'}
+                    onClick={(e) => {
+                      setError(null);
+                      if (!hasRecipients) {
+                        e.preventDefault();
+                        setError(
+                          'Aucun destinataire Outlook configuré pour WAFA LLD. Configurez les adresses dans Paramètres.'
+                        );
+                        return;
+                      }
+                      void handleRecordOutlookOpen(false);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                  >
+                    <Mail className="w-4 h-4" />
+                    ENVOYER MESSAGE VIA OUTLOOK
+                  </a>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* WAFA LLD (changement exclusif des pneus) — Question réception réponse */}
+          {stage === 'wafa_ask_response' && (
+            <div className="space-y-5">
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900">
+                Avez-vous reçu la réponse de WAFA LLD concernant la demande de changement des pneus ?
+              </div>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setStage('wafa_case_b_ask_reminder')}
+                  className="px-5 py-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  NON
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleWafaResponseOui}
+                  className="px-5 py-2.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-60"
+                >
+                  {busy ? 'Enregistrement...' : 'OUI'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* WAFA LLD (changement exclusif des pneus) — Proposition rappel */}
+          {stage === 'wafa_case_b_ask_reminder' && (
+            <div className="space-y-5">
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm font-medium text-amber-950">
+                Souhaitez-vous envoyer un rappel à WAFA LLD concernant cette demande ?
+              </div>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onReturnToDashboard();
+                  }}
+                  className="px-5 py-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  NON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStage('wafa_case_b_send_reminder')}
+                  className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                >
+                  OUI
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* WAFA LLD (changement exclusif des pneus) — Envoi rappel Outlook */}
+          {stage === 'wafa_case_b_send_reminder' && (() => {
+            const hasRecipients =
+              currentReq.outlookRecipients.length > 0 ||
+              currentReq.outlookCc.length > 0 ||
+              currentReq.outlookBcc.length > 0;
+
+            return (
+              <div className="space-y-4">
+                <p className="text-sm text-slate-700">
+                  Envoi d’un rappel à WAFA LLD concernant la demande <strong>{currentReq.request_number}</strong>{' '}
+                  (rappels déjà envoyés :{' '}
+                  <span className="font-mono-tabular font-semibold">
+                    {currentReq.reminder_count || 0}
+                  </span>
+                  ).
+                </p>
+
+                {renderOutlookRecipientsSummary(
+                  currentReq.outlookRecipients,
+                  currentReq.outlookCc,
+                  currentReq.outlookBcc,
+                  currentReq.outlookReminderSubject || ''
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {currentReq.outlookReminderWebUrl && hasRecipients && (
+                    <a
+                      href={currentReq.outlookReminderWebUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void handleRecordOutlookOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Ouvrir dans Outlook Web
+                    </a>
+                  )}
+                  <a
+                    href={`/api/repairs/${currentReq.id}/outlook-eml?kind=reminder`}
+                    onClick={() => void handleRecordOutlookOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Télécharger brouillon (.eml)
+                  </a>
+                </div>
+
+                {outlookOpened && (
+                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5 text-xs text-amber-950">
+                    <div className="font-semibold">
+                      Avez-vous cliqué sur « Envoyer » dans Outlook ?
+                    </div>
+                    <p className="text-amber-900">
+                      L’ouverture d’Outlook ne compte pas comme un envoi. Confirmez ci-dessous uniquement après avoir envoyé le courriel.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOutlookOpened(false)}
+                        className="px-3 py-1.5 font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        Pas encore envoyé
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleConfirmManualOutlook(true, 'wafa_reminder_sent_done')
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {busy ? 'Validation...' : 'J’ai envoyé le courriel — Confirmer'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                  >
+                    FERMER
+                  </button>
+
+                  <a
+                    href={hasRecipients ? currentReq.outlookReminderMailtoUrl || '#' : '#'}
+                    onClick={(e) => {
+                      setError(null);
+                      if (!hasRecipients) {
+                        e.preventDefault();
+                        setError(
+                          'Aucun destinataire Outlook configuré pour WAFA LLD. Configurez les adresses dans Paramètres.'
+                        );
+                        return;
+                      }
+                      void handleRecordOutlookOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                  >
+                    <Mail className="w-4 h-4" />
+                    ENVOYER MESSAGE VIA OUTLOOK
+                  </a>
+                </div>
+              </div>
+            );
+          })()}
+
+          {stage === 'wafa_reminder_sent_done' && (
+            <div className="space-y-5">
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3 text-sm text-emerald-950">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">Rappel envoyé avec succès.</div>
+                  <p className="text-xs text-emerald-800 mt-1">
+                    La demande reste active avec le statut « En attente de réponse » (total rappels :{' '}
                     <span className="font-mono-tabular font-semibold">{currentReq.reminder_count}</span>).
                   </p>
                 </div>

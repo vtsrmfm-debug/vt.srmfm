@@ -165,6 +165,7 @@ export type RepairStatusCode =
   | 'DEMANDE_ENREGISTREE'
   | 'DEMANDE_TRANSMISE'
   | 'EN_ATTENTE_BC'
+  | 'EN_ATTENTE_REPONSE'
   | 'RAPPEL_ENVOYE'
   | 'BC_RECU'
   | 'CONDUCTEUR_A_INFORMER'
@@ -242,6 +243,8 @@ export interface RepairRequest {
   last_reminder_sent_at: string | null;
   bc_received: number;
   bc_received_at: string | null;
+  response_received?: number;
+  response_received_at?: string | null;
   bc_filename: string | null;
   bc_original_name: string | null;
   bc_mime_type: string | null;
@@ -292,7 +295,7 @@ export interface RepairNotification {
   proprietaire: string;
   conducteur: string;
   telephone: string;
-  reminder_phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP';
+  reminder_phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' | 'ATTENTE_REPONSE_WAFA';
   trigger_date: string;
   scheduled_time: string;
   message: string;

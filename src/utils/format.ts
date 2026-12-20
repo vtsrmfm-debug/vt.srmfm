@@ -179,6 +179,13 @@ export function getRepairStatusBadgeClasses(status: RepairStatusCode): {
         dot: 'bg-amber-500',
         label: 'En attente du bon de commande',
       };
+    case 'EN_ATTENTE_REPONSE':
+      return {
+        bg: 'bg-amber-50 border-amber-200',
+        text: 'text-amber-800',
+        dot: 'bg-amber-500',
+        label: 'En attente de réponse',
+      };
     case 'RAPPEL_ENVOYE':
       return {
         bg: 'bg-amber-50 border-amber-300',

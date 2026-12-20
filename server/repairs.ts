@@ -26,6 +26,7 @@ import {
 import { buildEmlDraftBuffer } from './eml.ts';
 import { generateAvisEntretienPdfBuffer } from './pdf.ts';
 import { broadcastEvent, evaluateRepairReminders } from './scheduler.ts';
+import { isWafaTireOnlyRequest } from '../shared/messages.ts';
 import {
   buildMrougeAvisOutlookBody,
   buildMrougeAvisOutlookSubject,
@@ -75,6 +76,7 @@ export const REPAIR_STATUS_LABELS: Record<RepairStatusCode, string> = {
   DEMANDE_ENREGISTREE: 'Demande enregistrée',
   DEMANDE_TRANSMISE: 'Demande transmise',
   EN_ATTENTE_BC: 'En attente du bon de commande',
+  EN_ATTENTE_REPONSE: 'En attente de réponse',
   RAPPEL_ENVOYE: 'Rappel envoyé',
   BC_RECU: 'Bon de commande reçu',
   CONDUCTEUR_A_INFORMER: 'Conducteur à informer',
@@ -163,6 +165,7 @@ function buildOutlookContentForRequest(
       conducteur: r.conducteur,
       telephone: r.telephone,
       isReminder,
+      awaitingResponse: isWafaTireOnlyRequest(r.proprietaire, r.nature_intervention),
     }),
   };
 }
@@ -717,6 +720,7 @@ export function registerRepairRoutes(app: Express): void {
     let nextStatus = existing.status;
     if (
       proprietaire === 'WAFA LLD' &&
+      !isWafaTireOnlyRequest(proprietaire, natureIntervention) &&
       prestataire &&
       existing.status === 'DEMANDE_ENREGISTREE'
     ) {
@@ -976,14 +980,20 @@ export function registerRepairRoutes(app: Express): void {
     const recipientCfg = resolveRecipientsForOwner(existing.proprietaire, settings);
     const isReminder = req.body?.isReminder === true;
 
+    const isWafaTireOnly = isWafaTireOnlyRequest(
+      existing.proprietaire,
+      existing.nature_intervention
+    );
     const nextStatus: RepairStatusCode =
       existing.status === 'CLOTUREE'
         ? 'CLOTUREE'
-        : isReminder
-          ? 'RAPPEL_ENVOYE'
-          : owner === 'M-ROUGE'
-            ? 'EN_ATTENTE_OT'
-            : 'EN_ATTENTE_BC';
+        : isWafaTireOnly
+          ? 'EN_ATTENTE_REPONSE'
+          : isReminder
+            ? 'RAPPEL_ENVOYE'
+            : owner === 'M-ROUGE'
+              ? 'EN_ATTENTE_OT'
+              : 'EN_ATTENTE_BC';
 
     db.prepare(
       `UPDATE repair_requests
@@ -1208,6 +1218,65 @@ export function registerRepairRoutes(app: Express): void {
         existing.matricule,
         'BC_RECU',
         `Réception du bon de commande confirmée pour ${existing.matricule}. Conducteur à informer.`
+      );
+    });
+
+    tx();
+    evaluateRepairReminders();
+    broadcastEvent('repairs_updated', { repairId: id });
+
+    const updated = db.prepare('SELECT * FROM repair_requests WHERE id = ?').get(id) as RepairRequestRow;
+    res.json({
+      request: enrichRepairRequest(updated, settings, resolvePublicBaseUrl(req, settings)),
+    });
+  });
+
+  // WAFA LLD (changement exclusif des pneus) : Réponse reçue = OUI
+  app.post('/api/repairs/:id/mark-response-received', (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Identifiant invalide.' });
+      return;
+    }
+    const existing = db.prepare('SELECT * FROM repair_requests WHERE id = ?').get(id) as
+      | RepairRequestRow
+      | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Demande introuvable.' });
+      return;
+    }
+
+    const now = getCasablancaNow();
+    const settings = getAllSettings();
+    const nextStatus: RepairStatusCode =
+      existing.status === 'CLOTUREE' ||
+      existing.status === 'CONDUCTEUR_INFORME' ||
+      existing.status === 'PRESTATAIRE_RENSEIGNE'
+        ? existing.status
+        : 'CONDUCTEUR_A_INFORMER';
+
+    const tx = db.transaction(() => {
+      db.prepare(
+        `UPDATE repair_requests SET
+          response_received = 1,
+          response_received_at = COALESCE(response_received_at, ?),
+          status = ?,
+          updated_at = ?
+         WHERE id = ?`
+      ).run(now.iso, nextStatus, now.iso, id);
+
+      db.prepare(
+        `UPDATE repair_notifications
+         SET status = 'RESOLVED', resolved_at = COALESCE(resolved_at, ?)
+         WHERE repair_request_id = ? AND reminder_phase = 'ATTENTE_REPONSE_WAFA' AND status = 'PENDING'`
+      ).run(now.iso, id);
+
+      logRepairHistory(
+        id,
+        existing.request_number,
+        existing.matricule,
+        'REPONSE_WAFA_RECUE',
+        `Réponse de WAFA LLD reçue pour la demande de changement des pneus du véhicule ${existing.matricule}. Traitement prêt à être poursuivi.`
       );
     });
 

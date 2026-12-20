@@ -296,6 +296,8 @@ const repairMigrations: Array<[string, string]> = [
   ['signed_avis_token', 'ALTER TABLE repair_requests ADD COLUMN signed_avis_token TEXT'],
   ['ot_received', 'ALTER TABLE repair_requests ADD COLUMN ot_received INTEGER NOT NULL DEFAULT 0'],
   ['ot_received_at', 'ALTER TABLE repair_requests ADD COLUMN ot_received_at TEXT'],
+  ['response_received', 'ALTER TABLE repair_requests ADD COLUMN response_received INTEGER NOT NULL DEFAULT 0'],
+  ['response_received_at', 'ALTER TABLE repair_requests ADD COLUMN response_received_at TEXT'],
 ];
 for (const [col, sql] of repairMigrations) {
   if (!repairReqColSet.has(col)) {
@@ -471,6 +473,7 @@ export type RepairStatusCode =
   | 'DEMANDE_ENREGISTREE'
   | 'DEMANDE_TRANSMISE'
   | 'EN_ATTENTE_BC'
+  | 'EN_ATTENTE_REPONSE'
   | 'RAPPEL_ENVOYE'
   | 'BC_RECU'
   | 'CONDUCTEUR_A_INFORMER'
@@ -567,6 +570,8 @@ export interface RepairRequestRow {
   last_reminder_sent_at: string | null;
   bc_received: number;
   bc_received_at: string | null;
+  response_received: number;
+  response_received_at: string | null;
   bc_filename: string | null;
   bc_original_name: string | null;
   bc_mime_type: string | null;
@@ -598,7 +603,7 @@ export interface RepairNotificationRow {
   proprietaire: string;
   conducteur: string;
   telephone: string;
-  reminder_phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP';
+  reminder_phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' | 'ATTENTE_REPONSE_WAFA';
   trigger_date: string;
   scheduled_time: string;
   message: string;

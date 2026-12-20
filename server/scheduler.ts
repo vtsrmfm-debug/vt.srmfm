@@ -14,6 +14,8 @@ import {
 import {
   buildInspectionAlertMotif,
   buildRepairReminderMessage,
+  isWafaTireOnlyRequest,
+  normalizeMessageOwner,
 } from '../shared/messages.ts';
 import {
   buildWhatsAppMessage,
@@ -187,8 +189,14 @@ export function evaluateRepairReminders(nowOverride?: CasablancaTime): {
       `SELECT * FROM repair_requests
        WHERE status != 'CLOTUREE'
          AND whatsapp_sent_confirmed = 0
-         AND proprietaire = 'CHAABI LLD'
-         AND status IN ('DEMANDE_TRANSMISE', 'EN_ATTENTE_BC', 'RAPPEL_ENVOYE', 'BC_RECU', 'CONDUCTEUR_A_INFORMER')`
+         AND (
+           (proprietaire = 'CHAABI LLD'
+            AND status IN ('DEMANDE_TRANSMISE', 'EN_ATTENTE_BC', 'RAPPEL_ENVOYE', 'BC_RECU', 'CONDUCTEUR_A_INFORMER'))
+           OR
+           (proprietaire = 'WAFA LLD'
+            AND status = 'EN_ATTENTE_REPONSE'
+            AND COALESCE(response_received, 0) = 0)
+         )`
     )
     .all() as RepairRequestRow[];
 
@@ -206,11 +214,21 @@ export function evaluateRepairReminders(nowOverride?: CasablancaTime): {
       const createdDate = req.created_at.slice(0, 10);
       if (createdDate > now.dateStr) continue;
 
-      const phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' =
-        req.bc_received === 0 ? 'ATTENTE_BC' : 'ACTION_WHATSAPP';
+      const isWafaTireOnly = isWafaTireOnlyRequest(req.proprietaire, req.nature_intervention);
+      let phase: 'ATTENTE_BC' | 'ACTION_WHATSAPP' | 'ATTENTE_REPONSE_WAFA';
+      if (isWafaTireOnly) {
+        if (req.status !== 'EN_ATTENTE_REPONSE' || (req.response_received ?? 0) !== 0) {
+          continue;
+        }
+        phase = 'ATTENTE_REPONSE_WAFA';
+      } else if (normalizeMessageOwner(req.proprietaire) === 'CHAABI LLD') {
+        phase = req.bc_received === 0 ? 'ATTENTE_BC' : 'ACTION_WHATSAPP';
+      } else {
+        continue;
+      }
 
       if (
-        phase === 'ATTENTE_BC' &&
+        (phase === 'ATTENTE_BC' || phase === 'ATTENTE_REPONSE_WAFA') &&
         createdDate === now.dateStr &&
         req.created_at.slice(11, 16) > parsedTime.timeStr
       ) {
@@ -256,7 +274,11 @@ export function evaluateRepairReminders(nowOverride?: CasablancaTime): {
           req.id,
           req.request_number,
           req.matricule,
-          phase === 'ATTENTE_BC' ? 'RAPPEL_BC' : 'RAPPEL_WHATSAPP',
+          phase === 'ATTENTE_REPONSE_WAFA'
+            ? 'RAPPEL_REPONSE_WAFA'
+            : phase === 'ATTENTE_BC'
+              ? 'RAPPEL_BC'
+              : 'RAPPEL_WHATSAPP',
           message,
           {
             notificationId: notifRow.id,

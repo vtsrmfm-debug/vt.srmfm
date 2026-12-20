@@ -4,6 +4,7 @@ import type {
   CustomFieldDefinition,
   CustomFieldType,
   RepairInterventionItem,
+  RepairNotification,
   RepairQuote,
   RepairRecipientConfig,
   RepairRequest,
@@ -26,8 +27,10 @@ import {
   buildMrougeAvisOutlookSubject,
   buildRepairOutlookBody,
   buildRepairOutlookSubject,
+  buildRepairReminderMessage,
   buildRepairReminderOutlookSubject,
   buildRepairWhatsAppMessage,
+  isWafaTireOnlyRequest,
 } from '../../shared/messages';
 
 const STORAGE_KEY = 'flotte_controle_standalone_v1';
@@ -333,6 +336,7 @@ const REPAIR_STATUS_LABELS: Record<string, string> = {
   DEMANDE_ENREGISTREE: 'Demande enregistrée',
   DEMANDE_TRANSMISE: 'Demande transmise',
   EN_ATTENTE_BC: 'En attente du bon de commande',
+  EN_ATTENTE_REPONSE: 'En attente de réponse',
   RAPPEL_ENVOYE: 'Rappel envoyé',
   BC_RECU: 'Bon de commande reçu',
   CONDUCTEUR_A_INFORMER: 'Conducteur à informer',
@@ -417,6 +421,7 @@ function enrichRepairClient(
           conducteur: r.conducteur,
           telephone: r.telephone,
           isReminder: true,
+          awaitingResponse: isWafaTireOnlyRequest(r.proprietaire, r.natureIntervention),
         });
 
   const matchedVeh = vehicles.find(
@@ -494,6 +499,8 @@ function enrichRepairClient(
     last_reminder_sent_at: r.lastReminderSentAt || null,
     bc_received: r.bcReceived,
     bc_received_at: r.bcReceivedAt || null,
+    response_received: (r as SyncRepairRequestPayload & { responseReceived?: number }).responseReceived ?? 0,
+    response_received_at: (r as SyncRepairRequestPayload & { responseReceivedAt?: string }).responseReceivedAt || null,
     bc_filename: null,
     bc_original_name: null,
     bc_mime_type: null,
@@ -549,6 +556,38 @@ function buildRepairStats(requests: RepairRequest[]): RepairStats {
     wafaActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'WAFA LLD').length,
     mrougeActive: active.filter((r) => normalizeOwner(r.proprietaire) === 'M-ROUGE').length,
   };
+}
+
+function buildStandaloneRepairNotifications(
+  store: StandaloneStore,
+  now: CasablancaTime
+): RepairNotification[] {
+  const scheduledTime = store.settings.repairReminderTime || '10:30';
+  return store.repairRequests
+    .filter((r) => {
+      const respRec = (r as SyncRepairRequestPayload & { responseReceived?: number }).responseReceived ?? 0;
+      return (
+        r.status === 'EN_ATTENTE_REPONSE' &&
+        respRec === 0 &&
+        isWafaTireOnlyRequest(r.proprietaire, r.natureIntervention)
+      );
+    })
+    .map((r) => ({
+      id: r.id,
+      repair_request_id: r.id,
+      matricule: r.matricule,
+      proprietaire: r.proprietaire,
+      conducteur: r.conducteur,
+      telephone: r.telephone,
+      reminder_phase: 'ATTENTE_REPONSE_WAFA' as const,
+      trigger_date: now.dateStr,
+      scheduled_time: scheduledTime,
+      message: buildRepairReminderMessage('ATTENTE_REPONSE_WAFA', r.matricule),
+      status: 'PENDING' as const,
+      sound_played: 1,
+      resolved_at: null,
+      created_at: r.localCreatedAt || now.iso,
+    }));
 }
 
 export function getStandaloneSyncSnapshot(): SyncSnapshot {
@@ -711,7 +750,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       pendingNotifications: [],
       settings: toAppSettings(store.settings),
       repairStats: buildRepairStats(repairs),
-      pendingRepairNotifications: [],
+      pendingRepairNotifications: buildStandaloneRepairNotifications(store, now),
     });
   }
 
@@ -1013,7 +1052,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
       settings: toAppSettings(store.settings),
       stats: buildRepairStats(requests),
       requests,
-      pendingNotifications: [],
+      pendingNotifications: buildStandaloneRepairNotifications(store, now),
     });
   }
 
@@ -1121,14 +1160,44 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     } else if (action === 'outlook-open') {
       rr.outlookOpenedAt = now.iso;
     } else if (action === 'outlook-confirm') {
+      const isReminder = body.isReminder === true;
+      const isWafaTireOnly = isWafaTireOnlyRequest(rr.proprietaire, rr.natureIntervention);
       rr.outlookSentConfirmed = 1;
-      rr.outlookSentAt = now.iso;
-      rr.status = normalizeOwner(rr.proprietaire) === 'M-ROUGE' ? 'AVIS_TRANSMIS' : 'EN_ATTENTE_BC';
-      if (normalizeOwner(rr.proprietaire) === 'M-ROUGE') rr.avisSentAt = now.iso;
+      rr.outlookSentAt = rr.outlookSentAt || now.iso;
+      if (isReminder) {
+        rr.reminderCount = (rr.reminderCount || 0) + 1;
+        rr.lastReminderSentAt = now.iso;
+      }
+      if (rr.status !== 'CLOTUREE') {
+        if (isWafaTireOnly) {
+          rr.status = 'EN_ATTENTE_REPONSE';
+        } else if (isReminder) {
+          rr.status = 'RAPPEL_ENVOYE';
+        } else {
+          rr.status = normalizeOwner(rr.proprietaire) === 'M-ROUGE' ? 'AVIS_TRANSMIS' : 'EN_ATTENTE_BC';
+        }
+      }
+      if (normalizeOwner(rr.proprietaire) === 'M-ROUGE' && !isReminder) {
+        rr.avisSentAt = rr.avisSentAt || now.iso;
+      }
     } else if (action === 'mark-bc-received') {
       rr.bcReceived = 1;
       rr.bcReceivedAt = now.iso;
       rr.status = 'CONDUCTEUR_A_INFORMER';
+    } else if (action === 'mark-response-received') {
+      const ext = rr as SyncRepairRequestPayload & {
+        responseReceived?: number;
+        responseReceivedAt?: string;
+      };
+      ext.responseReceived = 1;
+      ext.responseReceivedAt = ext.responseReceivedAt || now.iso;
+      if (
+        rr.status !== 'CLOTUREE' &&
+        rr.status !== 'CONDUCTEUR_INFORME' &&
+        rr.status !== 'PRESTATAIRE_RENSEIGNE'
+      ) {
+        rr.status = 'CONDUCTEUR_A_INFORMER';
+      }
     } else if (action === 'interventions') {
       const items = Array.isArray(body.interventions) ? body.interventions : [];
       rr.interventions = items.map((it: Record<string, unknown>, idx: number) => ({
