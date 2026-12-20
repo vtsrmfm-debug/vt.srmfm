@@ -748,6 +748,10 @@ export default function App() {
                   }}
                   onCompleteProcedure={(req) => setWorkflowModalRequest(req)}
                   onOpenDetail={(id) => setDetailRepairId(id)}
+                  onEdit={(req) => {
+                    setEditingRepair(req);
+                    setActiveSection('repairs');
+                  }}
                   onRefresh={fetchRepairs}
                 />
               )}

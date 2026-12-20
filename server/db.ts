@@ -851,14 +851,17 @@ export function getRepairRecipientsByOwner(
   proprietaire: string,
   settings: Record<string, string>
 ): RepairRecipientConfig {
-  const norm = proprietaire.trim().toUpperCase();
-  if (norm === 'CHAABI LLD') {
+  const norm = String(proprietaire || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+  if (norm.includes('CHAABI')) {
     return parseRecipientConfig(settings.chaabi_recipients_json, settings.chaabi_lld_emails);
   }
-  if (norm === 'WAFA LLD') {
+  if (norm.includes('WAFA')) {
     return parseRecipientConfig(settings.wafa_recipients_json, settings.wafa_lld_emails);
   }
-  if (norm === 'M-ROUGE') {
+  if (norm === 'M-ROUGE' || norm === 'M ROUGE' || norm === 'MROUGE' || norm.includes('ROUGE')) {
     return parseRecipientConfig(settings.mrouge_recipients_json);
   }
   return { to: [], cc: [], bcc: [] };

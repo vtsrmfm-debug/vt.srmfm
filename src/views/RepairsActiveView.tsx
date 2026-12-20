@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Eye,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -23,6 +24,7 @@ interface RepairsActiveViewProps {
   onCreateNew: () => void;
   onCompleteProcedure: (req: RepairRequest) => void;
   onOpenDetail: (id: number) => void;
+  onEdit: (req: RepairRequest) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -32,6 +34,7 @@ export function RepairsActiveView({
   onCreateNew,
   onCompleteProcedure,
   onOpenDetail,
+  onEdit,
   onRefresh,
 }: RepairsActiveViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -318,6 +321,14 @@ export function RepairsActiveView({
                             className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md"
                           >
                             <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEdit(r)}
+                            title="Modifier"
+                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-md"
+                          >
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             type="button"

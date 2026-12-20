@@ -799,7 +799,7 @@ export function SettingsView({
 
           <OwnerRecipientConfigCard
             ownerLabel="WAFA LLD"
-            subtitle="Destinataires enregistrés pour le circuit WAFA LLD (indépendants de CHAABI LLD et M-ROUGE)"
+            subtitle="Destinataires utilisés pour l’envoi initial et les rappels Outlook du circuit WAFA LLD (changement exclusif des pneus)"
             config={wafaRecipients}
             onChange={(next) => {
               setWafaRecipients(next);
