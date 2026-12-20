@@ -14,7 +14,9 @@ service cloud.firestore {
     }
 
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -27,8 +29,12 @@ service cloud.firestore {
 
     function isAdmin() {
       return isEmailVerified() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'hsalmi345@gmail.com'
+        (
+          'email' in request.auth.token
+          && request.auth.token.email is string
+          && request.auth.token.email.lower() == 'hsalmi345@gmail.com'
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -101,8 +107,8 @@ service cloud.firestore {
         && data.customFieldValues is map && data.customFieldValues.size() <= 50
         && data.customFieldMeta is map && data.customFieldMeta.size() <= 50
         && data.isDeleted is bool
-        && isStringRange(data.localCreatedAt, 0, 40)
-        && isStringRange(data.localUpdatedAt, 0, 40)
+        && isStringRange(data.localCreatedAt, 0, 64)
+        && isStringRange(data.localUpdatedAt, 0, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -126,7 +132,7 @@ service cloud.firestore {
         && (data.options.size() == 0 || (data.options[0] is string && data.options[0].size() <= 120))
         && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
         && data.isDeleted is bool
-        && isStringRange(data.localUpdatedAt, 0, 40)
+        && isStringRange(data.localUpdatedAt, 0, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -191,8 +197,8 @@ service cloud.firestore {
         && data.quotes is list && data.quotes.size() <= 3
         && (data.quotes.size() == 0 || data.quotes[0] is map)
         && data.isDeleted is bool
-        && isStringRange(data.localCreatedAt, 0, 40)
-        && isStringRange(data.localUpdatedAt, 0, 40)
+        && isStringRange(data.localCreatedAt, 0, 64)
+        && isStringRange(data.localUpdatedAt, 0, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -226,7 +232,7 @@ service cloud.firestore {
         && isValidRecipientBucket(data.chaabiRecipients)
         && isValidRecipientBucket(data.wafaRecipients)
         && isValidRecipientBucket(data.mrougeRecipients)
-        && isStringRange(data.localUpdatedAt, 0, 40)
+        && isStringRange(data.localUpdatedAt, 0, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -262,21 +268,31 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(vehicleId)
-          && isValidVehicle(incoming(), userId)
           && (isOwner(userId) || isAdmin())
-          && incoming().ownerId == existing().ownerId
-          && incoming().syncUid == existing().syncUid
-          && incoming().createdAt == existing().createdAt
+          && isValidVehicle(incoming(), userId)
+          && (!('ownerId' in existing()) || !(existing().ownerId is string) || existing().ownerId == '' || incoming().ownerId == existing().ownerId)
+          && incoming().syncUid == vehicleId
+          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
           && incoming().updatedAt == request.time
+          && (!('localCreatedAt' in existing()) || !(existing().localCreatedAt is string) || existing().localCreatedAt == '' || existing().localCreatedAt.size() > 64 || incoming().localCreatedAt == existing().localCreatedAt)
           && (
             isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'matricule', 'marqueModele', 'proprietaire', 'affectation',
               'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
               'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
-              'customFieldMeta', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+              'customFieldMeta', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
             ]) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt']) ||
+            (
+              (!('syncUid' in existing()) || !(existing().syncUid is string) || existing().syncUid != vehicleId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'syncUid', 'matricule', 'marqueModele', 'proprietaire', 'affectation',
+                'conducteur', 'telephone', 'derniereVisite', 'prochaineVisite',
+                'updatedDatesAt', 'lastRelanceDate', 'notes', 'customFieldValues',
+                'customFieldMeta', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+              ])
+            )
           );
         allow delete: if isValidId(userId) && isValidId(vehicleId) && (isOwner(userId) || isAdmin());
       }
@@ -317,13 +333,14 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(requestId)
-          && isValidRepairRequest(incoming(), userId)
           && (isOwner(userId) || isAdmin())
-          && incoming().ownerId == existing().ownerId
-          && incoming().syncUid == existing().syncUid
-          && incoming().createdAt == existing().createdAt
+          && isValidRepairRequest(incoming(), userId)
+          && (!('ownerId' in existing()) || !(existing().ownerId is string) || existing().ownerId == '' || incoming().ownerId == existing().ownerId)
+          && incoming().syncUid == requestId
+          && (!('createdAt' in existing()) || !(existing().createdAt is timestamp) || incoming().createdAt == existing().createdAt)
           && incoming().updatedAt == request.time
-          && (existing().status != 'CLOTUREE' || isAdmin())
+          && (!('localCreatedAt' in existing()) || !(existing().localCreatedAt is string) || existing().localCreatedAt == '' || existing().localCreatedAt.size() > 64 || incoming().localCreatedAt == existing().localCreatedAt)
+          && (!('status' in existing()) || !(existing().status is string) || existing().status != 'CLOTUREE' || incoming().status == 'CLOTUREE' || isAdmin())
           && (
             isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -335,9 +352,23 @@ service cloud.firestore {
               'bcReceived', 'bcReceivedAt', 'avisEstablishedAt', 'avisSentAt',
               'otReceived', 'otReceivedAt', 'whatsappPreparedAt',
               'whatsappSentConfirmed', 'whatsappSentAt', 'closedAt',
-              'interventions', 'quotes', 'isDeleted', 'localUpdatedAt', 'updatedAt'
+              'interventions', 'quotes', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
             ]) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'localUpdatedAt', 'updatedAt']) ||
+            (
+              (!('syncUid' in existing()) || !(existing().syncUid is string) || existing().syncUid != requestId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'syncUid', 'requestNumber', 'vehicleSyncUid', 'matricule', 'marqueModele',
+                'proprietaire', 'affectation', 'conducteur', 'telephone',
+                'natureIntervention', 'tireReference', 'kilometrage', 'prestataire',
+                'notes', 'status', 'outlookOpenedAt', 'outlookSentConfirmed',
+                'outlookSentAt', 'reminderCount', 'lastReminderSentAt',
+                'bcReceived', 'bcReceivedAt', 'avisEstablishedAt', 'avisSentAt',
+                'otReceived', 'otReceivedAt', 'whatsappPreparedAt',
+                'whatsappSentConfirmed', 'whatsappSentAt', 'closedAt',
+                'interventions', 'quotes', 'isDeleted', 'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+              ])
+            )
           );
         allow delete: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
       }

@@ -2,13 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
   CalendarCheck2,
-  Cloud,
-  CloudOff,
-  LogIn,
-  LogOut,
   Menu,
   MessageCircle,
-  RefreshCw,
   Volume2,
   Wrench,
   X,
@@ -21,8 +16,6 @@ import { RepairWorkflowModal } from './components/RepairWorkflowModal';
 import { Sidebar } from './components/Sidebar';
 import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { DeleteConfirmModal, VehicleModal } from './components/VehicleModal';
-import { useFirebase } from './contexts/FirebaseContext';
-import { firebaseConfig } from './firebase';
 import type {
   AppSettings,
   CasablancaTime,
@@ -99,20 +92,6 @@ export default function App() {
   const [audioNeedsUnlock, setAudioNeedsUnlock] = useState(false);
   const [dismissedBanner, setDismissedBanner] = useState(false);
   const [dismissedRepairBanner, setDismissedRepairBanner] = useState(false);
-  const [dismissedFirebaseBanner, setDismissedFirebaseBanner] = useState(false);
-
-  const {
-    user: firebaseUser,
-    authReady,
-    signingIn,
-    syncStatus,
-    syncError,
-    signInWithGoogle,
-    signOutUser,
-    triggerPushSync,
-    forceFullSync,
-    onRemoteDataApplied,
-  } = useFirebase();
 
   // Repair requests state
   const [repairRequests, setRepairRequests] = useState<RepairRequest[]>([]);
@@ -246,25 +225,9 @@ export default function App() {
     fetchRepairs();
   }, [fetchDashboard, fetchRepairs]);
 
-  useEffect(() => {
-    return onRemoteDataApplied(() => {
-      void fetchDashboard();
-      void fetchRepairs();
-    });
-  }, [onRemoteDataApplied, fetchDashboard, fetchRepairs]);
-
   // Real-time Server-Sent Events subscription for 09:00 / 10:30 / 15:00 server scheduler triggers
   useEffect(() => {
     const es = new EventSource('/api/events');
-
-    const parseEventSource = (event: Event): string | undefined => {
-      try {
-        const parsed = JSON.parse((event as MessageEvent).data) as { source?: string };
-        return parsed?.source;
-      } catch {
-        return undefined;
-      }
-    };
 
     es.addEventListener('notifications_created', (event) => {
       try {
@@ -302,35 +265,22 @@ export default function App() {
       }
     });
 
-    es.addEventListener('repairs_updated', (event) => {
+    es.addEventListener('repairs_updated', () => {
       fetchRepairs();
-      if (parseEventSource(event) !== 'firebase_sync') {
-        triggerPushSync();
-      }
     });
 
-    es.addEventListener('vehicle_updated', (event) => {
+    es.addEventListener('vehicle_updated', () => {
       fetchDashboard();
-      if (parseEventSource(event) !== 'firebase_sync') {
-        triggerPushSync();
-      }
     });
 
-    es.addEventListener('vehicles_imported', (event) => {
+    es.addEventListener('vehicles_imported', () => {
       fetchDashboard();
-      if (parseEventSource(event) !== 'firebase_sync') {
-        triggerPushSync();
-      }
-    });
-
-    es.addEventListener('sync_needed', () => {
-      triggerPushSync();
     });
 
     return () => {
       es.close();
     };
-  }, [fetchDashboard, fetchRepairs, triggerPushSync]);
+  }, [fetchDashboard, fetchRepairs]);
 
   const handleUnlockAndTestSound = async () => {
     await unlockAudio();
@@ -516,60 +466,6 @@ export default function App() {
               </button>
             )}
 
-            {authReady && !firebaseUser && (
-              <button
-                type="button"
-                onClick={signInWithGoogle}
-                disabled={signingIn}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                {signingIn ? 'Connexion...' : 'Connecter Firebase'}
-              </button>
-            )}
-
-            {authReady && firebaseUser && (
-              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-                {syncStatus === 'offline' || syncStatus === 'error' ? (
-                  <CloudOff className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                ) : (
-                  <Cloud
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      syncStatus === 'syncing' ? 'text-blue-600 animate-pulse' : 'text-emerald-600'
-                    }`}
-                  />
-                )}
-                <span className="hidden md:inline text-xs font-medium text-slate-700 max-w-[160px] truncate">
-                  {syncStatus === 'syncing'
-                    ? 'Synchronisation...'
-                    : syncStatus === 'offline'
-                      ? 'Hors ligne'
-                      : syncStatus === 'error'
-                        ? 'Erreur sync'
-                        : firebaseUser.email || 'Synchronisé'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void forceFullSync()}
-                  disabled={syncStatus === 'syncing'}
-                  title="Synchroniser maintenant avec Firebase"
-                  className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 disabled:opacity-50 rounded"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  title="Se déconnecter de Firebase"
-                  className="p-1 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
             {now && (
               <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200/90 rounded-lg text-xs font-mono-tabular text-slate-600 whitespace-nowrap">
                 <span>{formatDateFR(now.dateStr)}</span>
@@ -579,66 +475,6 @@ export default function App() {
             )}
           </div>
         </header>
-
-        {/* Firebase sign-in / sync status strip */}
-        {authReady && !firebaseUser && !dismissedFirebaseBanner && (
-          <div className="bg-[#0F172A] text-white px-4 sm:px-8 py-2.5 border-b border-slate-800">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs sm:text-[13px] text-slate-200">
-                <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>
-                  Connectez votre compte Google pour synchroniser vos véhicules, réparations et paramètres sur Firebase entre tous vos appareils.
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={signInWithGoogle}
-                  disabled={signingIn}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-lg"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  {signingIn ? 'Connexion...' : 'Se connecter avec Google'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissedFirebaseBanner(true)}
-                  className="p-1 text-slate-400 hover:text-white rounded"
-                  aria-label="Masquer le message Firebase"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {syncError && (
-          <div className="bg-red-50 border-b border-red-200 px-4 sm:px-8 py-2.5">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-red-800">
-              <span className="font-medium">Synchronisation Firebase : {syncError}</span>
-              <div className="flex items-center gap-3 shrink-0">
-                {syncError.includes('Domaine non autorisé') && (
-                  <a
-                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold underline hover:text-red-950"
-                  >
-                    Autoriser dans Firebase Console
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void forceFullSync()}
-                  className="font-semibold underline hover:text-red-950 shrink-0"
-                >
-                  Réessayer
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Persistent alert banner if active notification exists */}
         {topActiveNotification && !dismissedBanner && (
@@ -986,11 +822,9 @@ export default function App() {
                   onSettingsUpdated={(updated) => {
                     setSettings(updated);
                     fetchRepairs();
-                    triggerPushSync();
                   }}
                   onCustomFieldsUpdated={() => {
                     fetchDashboard();
-                    triggerPushSync();
                   }}
                   onTestSound={handleUnlockAndTestSound}
                   onRunSchedulerNow={handleRunSchedulerNow}
