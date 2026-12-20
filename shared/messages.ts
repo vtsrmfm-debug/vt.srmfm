@@ -243,7 +243,7 @@ export function buildRepairOutlookBodyHtml(params: {
 
   const tireSuffixHtml =
     isTireChangeMessageIntervention(intervention) && tireRef
-      ? `&nbsp;&nbsp;&nbsp;<strong>Réf. : ${escapeHtml(tireRef)}</strong>`
+      ? `&nbsp;&nbsp;&nbsp;<b style="font-weight:bold;">Réf. : ${escapeHtml(tireRef)}</b>`
       : '';
 
   return [
@@ -254,11 +254,11 @@ export function buildRepairOutlookBodyHtml(params: {
     '<p style="margin:0 0 12pt 0;">Bonjour,</p>',
     `<p style="margin:0 0 12pt 0;">${escapeHtml(intro)}</p>`,
     '<ul style="margin:0 0 12pt 24pt;padding:0 0 0 14pt;list-style-type:disc;">',
-    `<li style="margin:0 0 2pt 0;"><strong>Entretien demandé :</strong> ${escapeHtml(intervention)}${tireSuffixHtml}</li>`,
-    `<li style="margin:0 0 2pt 0;"><strong>Kilométrage :</strong> ${escapeHtml(kmFormatted)}</li>`,
-    `<li style="margin:0 0 2pt 0;"><strong>Affectation du véhicule :</strong> ${escapeHtml(affectationLabel)}</li>`,
-    `<li style="margin:0 0 2pt 0;"><strong>Conducteur :</strong> ${escapeHtml(driver)}</li>`,
-    `<li style="margin:0;"><strong>N° Tél. :</strong> ${escapeHtml(phone)}</li>`,
+    `<li style="margin:0 0 2pt 0;"><b style="font-weight:bold;">Entretien demandé :</b> ${escapeHtml(intervention)}${tireSuffixHtml}</li>`,
+    `<li style="margin:0 0 2pt 0;"><b style="font-weight:bold;">Kilométrage :</b> ${escapeHtml(kmFormatted)}</li>`,
+    `<li style="margin:0 0 2pt 0;"><b style="font-weight:bold;">Affectation du véhicule :</b> ${escapeHtml(affectationLabel)}</li>`,
+    `<li style="margin:0 0 2pt 0;"><b style="font-weight:bold;">Conducteur :</b> ${escapeHtml(driver)}</li>`,
+    `<li style="margin:0;"><b style="font-weight:bold;">N° Tél. :</b> ${escapeHtml(phone)}</li>`,
     '</ul>',
     '<p style="margin:0;">Cordialement.</p>',
     '</body>',

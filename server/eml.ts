@@ -5,7 +5,7 @@ function encodeRfc2047Utf8(text: string): string {
 }
 
 function wrapBase64(b64: string): string {
-  return b64.replace(/(.{76})/g, '$1\r\n');
+  return (b64.match(/.{1,76}/g) ?? []).join('\r\n');
 }
 
 export function buildEmlDraftBuffer(params: {
@@ -63,7 +63,7 @@ export function buildEmlDraftBuffer(params: {
 
   if (!params.attachment) {
     headers.push(...buildBodyPart());
-    return Buffer.from(headers.join('\r\n'), 'utf8');
+    return Buffer.from(`${headers.join('\r\n')}\r\n`, 'utf8');
   }
 
   const boundary = `----=_FlotteControle_${crypto.randomBytes(12).toString('hex')}`;
@@ -80,5 +80,5 @@ export function buildEmlDraftBuffer(params: {
   headers.push(wrapBase64(params.attachment.buffer.toString('base64')));
   headers.push(`--${boundary}--`);
 
-  return Buffer.from(headers.join('\r\n'), 'utf8');
+  return Buffer.from(`${headers.join('\r\n')}\r\n`, 'utf8');
 }
