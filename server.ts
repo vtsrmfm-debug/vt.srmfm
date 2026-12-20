@@ -41,6 +41,7 @@ import {
   evaluateReminders,
   startScheduler,
 } from './server/scheduler.ts';
+import { buildInspectionAlertMotif } from './shared/messages.ts';
 import {
   buildWhatsAppMessage,
   buildWhatsAppUrl,
@@ -103,10 +104,12 @@ function enrichNotification(n: NotificationRow, settings: Record<string, string>
     n.matricule,
     n.target_due_date
   );
-  const cleanMotif =
-    n.trigger_type === 'J_PLUS_1'
-      ? `Bonjour, les informations relatives à la visite technique du véhicule ${n.matricule} (conducteur : ${n.conducteur}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`
-      : n.motif;
+  const cleanMotif = buildInspectionAlertMotif(
+    n.trigger_type,
+    n.matricule,
+    n.conducteur,
+    n.target_due_date
+  );
   return {
     ...n,
     motif: cleanMotif,

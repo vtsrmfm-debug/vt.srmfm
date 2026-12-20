@@ -145,17 +145,7 @@ function buildOutlookContentForRequest(
   if (owner === 'M-ROUGE') {
     return {
       subject: buildMrougeAvisOutlookSubject(r.matricule),
-      body: buildMrougeAvisOutlookBody({
-        matricule: r.matricule,
-        natureIntervention: r.nature_intervention,
-        tireReference: isTireChangeIntervention(r.nature_intervention)
-          ? r.tire_reference
-          : '',
-        kilometrage: r.kilometrage,
-        affectation: r.affectation,
-        conducteur: r.conducteur,
-        telephone: r.telephone,
-      }),
+      body: buildMrougeAvisOutlookBody(r.matricule),
     };
   }
   return {
@@ -232,12 +222,8 @@ export function enrichRepairRequest(
 
   const whatsappMessage = buildRepairWhatsAppMessage({
     proprietaire: r.proprietaire,
-    conducteur: r.conducteur,
     matricule: r.matricule,
-    natureIntervention: r.nature_intervention,
-    kilometrage: r.kilometrage,
     prestataire: r.prestataire,
-    downloadUrl: bcDownloadUrl,
   });
   const whatsappUrl = buildWhatsAppUrl(r.telephone, whatsappMessage, countryCode);
 

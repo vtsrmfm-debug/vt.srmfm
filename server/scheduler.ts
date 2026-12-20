@@ -12,10 +12,13 @@ import {
   type VehicleRow,
 } from './db.ts';
 import {
+  buildInspectionAlertMotif,
+  buildRepairReminderMessage,
+} from '../shared/messages.ts';
+import {
   buildWhatsAppMessage,
   type CasablancaTime,
   diffDaysYMD,
-  formatDateFR,
   getCasablancaNow,
   parseTimeHHMM,
   type TriggerType,
@@ -47,17 +50,7 @@ function getMotif(
   conducteur: string,
   prochaineVisiteYMD: string
 ): string {
-  const dateFR = formatDateFR(prochaineVisiteYMD);
-  switch (triggerType) {
-    case 'J_MINUS_7':
-      return `La visite technique du véhicule ${matricule} (${conducteur}) arrive à échéance le ${dateFR}.`;
-    case 'J_MINUS_3':
-      return `Rappel : la visite technique du véhicule ${matricule} (${conducteur}) est prévue le ${dateFR}.`;
-    case 'JOUR_J':
-      return `La date prévue pour la visite technique du véhicule ${matricule} (${conducteur}) est arrivée (${dateFR}).`;
-    case 'J_PLUS_1':
-      return `Bonjour, les informations relatives à la visite technique du véhicule ${matricule} (conducteur : ${conducteur}) nécessitent une mise à jour. Merci de nous confirmer si la visite technique a été effectuée et si les nouvelles dates sont disponibles.`;
-  }
+  return buildInspectionAlertMotif(triggerType, matricule, conducteur, prochaineVisiteYMD);
 }
 
 export function evaluateReminders(nowOverride?: CasablancaTime): {
@@ -224,10 +217,7 @@ export function evaluateRepairReminders(nowOverride?: CasablancaTime): {
         continue;
       }
 
-      const message =
-        phase === 'ATTENTE_BC'
-          ? `RAPPEL : Vérifier la réception du bon de commande pour la réparation du véhicule ${req.matricule}.`
-          : `ACTION REQUISE : Envoyer le bon de commande ou les instructions au conducteur du véhicule ${req.matricule}.`;
+      const message = buildRepairReminderMessage(phase, req.matricule);
 
       // Supersede older PENDING reminders from previous days or previous phase
       db.prepare(

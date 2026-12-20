@@ -20,6 +20,15 @@ import type {
   SyncSnapshot,
   SyncVehiclePayload,
 } from './firebaseSync';
+import {
+  buildInspectionWhatsAppMessage,
+  buildMrougeAvisOutlookBody,
+  buildMrougeAvisOutlookSubject,
+  buildRepairOutlookBody,
+  buildRepairOutlookSubject,
+  buildRepairReminderOutlookSubject,
+  buildRepairWhatsAppMessage,
+} from '../../shared/messages';
 
 const STORAGE_KEY = 'flotte_controle_standalone_v1';
 
@@ -97,12 +106,6 @@ function diffDaysYMD(fromYMD: string, toYMD: string): number {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
 }
 
-function formatDateFR(ymd: string): string {
-  if (!isValidYMD(ymd)) return ymd;
-  const [y, m, d] = ymd.split('-');
-  return `${d}/${m}/${y}`;
-}
-
 function normalizePhone(phone: string, code = '212'): string {
   const cleaned = String(phone || '').replace(/[^\d+]/g, '');
   if (!cleaned) return '';
@@ -113,6 +116,7 @@ function normalizePhone(phone: string, code = '212'): string {
 }
 
 function buildWhatsAppUrl(phone: string, message: string, code = '212'): string {
+  if (!String(message || '').trim()) return '';
   const digits = normalizePhone(phone, code);
   const encoded = encodeURIComponent(message);
   return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
@@ -275,8 +279,11 @@ function enrichVehicleClient(
           ? 'J_MINUS_3'
           : 'J_MINUS_7';
 
-  const dateFR = formatDateFR(v.prochaineVisite);
-  const whatsappMessage = `Bonjour,\n\nla visite technique du véhicule ${v.matricule} est prévue le ${dateFR}.`;
+  const whatsappMessage = buildInspectionWhatsAppMessage(
+    suggestedTrigger,
+    v.matricule,
+    v.prochaineVisite
+  );
   const defByKey = new Map(defs.map((d) => [d.fieldKey, d]));
 
   const custom_fields: VehicleCustomField[] = Object.entries(v.customFieldValues || {}).map(
@@ -379,19 +386,38 @@ function enrichRepairClient(
   const owner = normalizeOwner(r.proprietaire);
   const subject =
     owner === 'M-ROUGE'
-      ? `Avis d'entretien - Véhicule ${r.matricule}`
-      : `Demande de réparation/entretien concernant le véhicule ${r.matricule}`;
-  const reminderSubject = `Rappel - Demande de réparation/entretien concernant le véhicule ${r.matricule}`;
-  const refLine =
-    isTireChange(r.natureIntervention) && r.tireReference
-      ? `\n\n- Réf. : ${r.tireReference}`
-      : '';
+      ? buildMrougeAvisOutlookSubject(r.matricule)
+      : buildRepairOutlookSubject(r.matricule);
+  const reminderSubject =
+    owner === 'M-ROUGE'
+      ? buildMrougeAvisOutlookSubject(r.matricule)
+      : buildRepairReminderOutlookSubject(r.matricule);
   const body =
-    `Bonjour,\n\nNous avons l'honneur de vous demander d'intervenir pour le véhicule ${r.matricule}.\n\n` +
-    `Entretien demandé : ${r.natureIntervention}${refLine}\n\n` +
-    `Kilométrage : ${Math.round(r.kilometrage).toLocaleString('fr-FR')} km\n\n` +
-    `Affectation du véhicule : ${r.affectation || 'Non renseignée'}\n\n` +
-    `Conducteur : ${r.conducteur}\n\nN° TEL : ${r.telephone}`;
+    owner === 'M-ROUGE'
+      ? buildMrougeAvisOutlookBody(r.matricule)
+      : buildRepairOutlookBody({
+          matricule: r.matricule,
+          natureIntervention: r.natureIntervention,
+          tireReference: isTireChange(r.natureIntervention) ? r.tireReference : '',
+          kilometrage: r.kilometrage,
+          affectation: r.affectation,
+          conducteur: r.conducteur,
+          telephone: r.telephone,
+          isReminder: false,
+        });
+  const reminderBody =
+    owner === 'M-ROUGE'
+      ? buildMrougeAvisOutlookBody(r.matricule)
+      : buildRepairOutlookBody({
+          matricule: r.matricule,
+          natureIntervention: r.natureIntervention,
+          tireReference: isTireChange(r.natureIntervention) ? r.tireReference : '',
+          kilometrage: r.kilometrage,
+          affectation: r.affectation,
+          conducteur: r.conducteur,
+          telephone: r.telephone,
+          isReminder: true,
+        });
 
   const matchedVeh = vehicles.find(
     (v) => v.syncUid === r.vehicleSyncUid || v.matricule === r.matricule
@@ -427,10 +453,11 @@ function enrichRepairClient(
     };
   });
 
-  const waMessage =
-    owner === 'WAFA LLD'
-      ? `Bonjour,\n\nNous vous informons que votre demande d'entretien pour le véhicule ${r.matricule} est acceptée.\n\nVeuillez orienter le véhicule vers le prestataire : ${r.prestataire || 'concerné'}.\n\nCordialement.`
-      : `Bonjour ${r.conducteur},\n\nVotre véhicule ${r.matricule} doit être orienté vers le prestataire pour : ${r.natureIntervention} (${Math.round(r.kilometrage).toLocaleString('fr-FR')} km).`;
+  const waMessage = buildRepairWhatsAppMessage({
+    proprietaire: r.proprietaire,
+    matricule: r.matricule,
+    prestataire: r.prestataire,
+  });
 
   return {
     id: r.id,
@@ -461,8 +488,8 @@ function enrichRepairClient(
     outlookReminderSubject: reminderSubject,
     outlookMailtoUrl: buildMailto(recCfg, subject, body),
     outlookWebUrl: buildOutlookWeb(recCfg, subject, body),
-    outlookReminderMailtoUrl: buildMailto(recCfg, reminderSubject, body),
-    outlookReminderWebUrl: buildOutlookWeb(recCfg, reminderSubject, body),
+    outlookReminderMailtoUrl: buildMailto(recCfg, reminderSubject, reminderBody),
+    outlookReminderWebUrl: buildOutlookWeb(recCfg, reminderSubject, reminderBody),
     reminder_count: r.reminderCount,
     last_reminder_sent_at: r.lastReminderSentAt || null,
     bc_received: r.bcReceived,
@@ -962,7 +989,7 @@ async function handleStandaloneRequest(urlStr: string, init?: RequestInit): Prom
     const veh = store.vehicles.find((v) => v.id === id);
     if (!veh) return jsonResponse({ error: 'Véhicule introuvable.' }, 404);
     const body = parseBody(init);
-    const msg = `Bonjour,\n\nmerci de nous communiquer les nouvelles dates de visite technique du véhicule ${veh.matricule}.`;
+    const msg = buildInspectionWhatsAppMessage('J_PLUS_1', veh.matricule, veh.prochaineVisite);
     if (body.confirm_whatsapp === true) {
       veh.lastRelanceDate = now.dateStr;
       veh.localUpdatedAt = now.iso;
