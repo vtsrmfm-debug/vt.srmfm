@@ -26,7 +26,7 @@ import {
 import { buildEmlDraftBuffer } from './eml.ts';
 import { generateAvisEntretienPdfBuffer } from './pdf.ts';
 import { broadcastEvent, evaluateRepairReminders } from './scheduler.ts';
-import { isWafaTireOnlyRequest } from '../shared/messages.ts';
+import { buildRepairOutlookBodyHtml, isWafaTireOnlyRequest } from '../shared/messages.ts';
 import {
   buildMrougeAvisOutlookBody,
   buildMrougeAvisOutlookSubject,
@@ -142,7 +142,7 @@ export function resolveRecipientsForOwner(
 function buildOutlookContentForRequest(
   r: RepairRequestRow,
   isReminder = false
-): { subject: string; body: string } {
+): { subject: string; body: string; bodyHtml?: string } {
   const owner = normalizeOwnerValue(r.proprietaire) || r.proprietaire;
   if (owner === 'M-ROUGE') {
     return {
@@ -150,23 +150,25 @@ function buildOutlookContentForRequest(
       body: buildMrougeAvisOutlookBody(r.matricule),
     };
   }
+  const bodyParams = {
+    matricule: r.matricule,
+    natureIntervention: r.nature_intervention,
+    tireReference: isTireChangeIntervention(r.nature_intervention)
+      ? r.tire_reference
+      : '',
+    kilometrage: r.kilometrage,
+    affectation: r.affectation,
+    conducteur: r.conducteur,
+    telephone: r.telephone,
+    isReminder,
+    awaitingResponse: isWafaTireOnlyRequest(r.proprietaire, r.nature_intervention),
+  };
   return {
     subject: isReminder
       ? buildRepairReminderOutlookSubject(r.matricule)
       : buildRepairOutlookSubject(r.matricule),
-    body: buildRepairOutlookBody({
-      matricule: r.matricule,
-      natureIntervention: r.nature_intervention,
-      tireReference: isTireChangeIntervention(r.nature_intervention)
-        ? r.tire_reference
-        : '',
-      kilometrage: r.kilometrage,
-      affectation: r.affectation,
-      conducteur: r.conducteur,
-      telephone: r.telephone,
-      isReminder,
-      awaitingResponse: isWafaTireOnlyRequest(r.proprietaire, r.nature_intervention),
-    }),
+    body: buildRepairOutlookBody(bodyParams),
+    bodyHtml: buildRepairOutlookBodyHtml(bodyParams),
   };
 }
 
@@ -886,7 +888,7 @@ export function registerRepairRoutes(app: Express): void {
     const owner = normalizeOwnerValue(existing.proprietaire);
     const recipientCfg = resolveRecipientsForOwner(existing.proprietaire, settings);
     const isReminder = req.query.kind === 'reminder';
-    const { subject, body } = buildOutlookContentForRequest(existing, isReminder);
+    const { subject, body, bodyHtml } = buildOutlookContentForRequest(existing, isReminder);
 
     let attachment: { filename: string; contentType: string; buffer: Buffer } | null = null;
     if (owner === 'M-ROUGE') {
@@ -899,6 +901,7 @@ export function registerRepairRoutes(app: Express): void {
       bcc: recipientCfg.bcc,
       subject,
       bodyText: body,
+      bodyHtml,
       attachment,
     });
 

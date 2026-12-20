@@ -14,6 +14,7 @@ export function buildEmlDraftBuffer(params: {
   bcc?: string[];
   subject: string;
   bodyText: string;
+  bodyHtml?: string;
   attachment?: {
     filename: string;
     contentType: string;
@@ -33,11 +34,35 @@ export function buildEmlDraftBuffer(params: {
   }
   headers.push(`Subject: ${encodeRfc2047Utf8(params.subject)}`);
 
+  const buildBodyPart = (): string[] => {
+    if (!params.bodyHtml) {
+      return [
+        'Content-Type: text/plain; charset="UTF-8"',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(Buffer.from(params.bodyText, 'utf8').toString('base64')),
+      ];
+    }
+    const altBoundary = `----=_FlotteControleAlt_${crypto.randomBytes(12).toString('hex')}`;
+    return [
+      `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+      '',
+      `--${altBoundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(Buffer.from(params.bodyText, 'utf8').toString('base64')),
+      `--${altBoundary}`,
+      'Content-Type: text/html; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(Buffer.from(params.bodyHtml, 'utf8').toString('base64')),
+      `--${altBoundary}--`,
+    ];
+  };
+
   if (!params.attachment) {
-    headers.push('Content-Type: text/plain; charset="UTF-8"');
-    headers.push('Content-Transfer-Encoding: base64');
-    headers.push('');
-    headers.push(wrapBase64(Buffer.from(params.bodyText, 'utf8').toString('base64')));
+    headers.push(...buildBodyPart());
     return Buffer.from(headers.join('\r\n'), 'utf8');
   }
 
@@ -46,10 +71,7 @@ export function buildEmlDraftBuffer(params: {
   headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
   headers.push('');
   headers.push(`--${boundary}`);
-  headers.push('Content-Type: text/plain; charset="UTF-8"');
-  headers.push('Content-Transfer-Encoding: base64');
-  headers.push('');
-  headers.push(wrapBase64(Buffer.from(params.bodyText, 'utf8').toString('base64')));
+  headers.push(...buildBodyPart());
   headers.push(`--${boundary}`);
   headers.push(`Content-Type: ${params.attachment.contentType}; name="${safeFilename}"`);
   headers.push('Content-Transfer-Encoding: base64');

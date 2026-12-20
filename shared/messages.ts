@@ -157,6 +157,15 @@ export function buildMrougeAvisOutlookSubject(matricule: string): string {
   return `Avis d'entretien - Véhicule ${cleanText(matricule)}`;
 }
 
+function escapeHtml(text: string): string {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Corps e-mail Outlook — Circuits CHAABI LLD & WAFA LLD (initial ou rappel).
  */
@@ -178,36 +187,83 @@ export function buildRepairOutlookBody(params: {
   const driver = cleanText(params.conducteur);
   const phone = cleanText(params.telephone);
 
-  const lines = [
+  const intro = params.isReminder
+    ? params.awaitingResponse
+      ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente de votre réponse.`
+      : `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente du bon de commande.`
+    : `Nous avons l'honneur de vous demander de bien vouloir intervenir pour effectuer l'entretien/la réparation du véhicule ${plate}.`;
+
+  const tireSuffix =
+    isTireChangeMessageIntervention(intervention) && tireRef
+      ? `   Réf. : ${tireRef}`
+      : '';
+
+  return [
     'Bonjour,',
     '',
-    params.isReminder
-      ? params.awaitingResponse
-        ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente de votre réponse.`
-        : `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente du bon de commande.`
-      : `Nous avons l'honneur de vous demander de bien vouloir intervenir pour effectuer l'entretien/la réparation du véhicule ${plate}.`,
+    intro,
     '',
-    `Entretien demandé : ${intervention}`,
-  ];
+    `•  Entretien demandé : ${intervention}${tireSuffix}`,
+    `•  Kilométrage : ${formatMessageKilometrage(params.kilometrage)}`,
+    `•  Affectation du véhicule : ${affectationLabel}`,
+    `•  Conducteur : ${driver}`,
+    `•  N° Tél. : ${phone}`,
+    '',
+    'Cordialement.',
+  ].join('\n');
+}
 
-  if (isTireChangeMessageIntervention(intervention) && tireRef) {
-    lines.push('', `- Réf. : ${tireRef}`);
-  }
+/**
+ * Corps e-mail Outlook HTML (gras, puces et espacement) — Circuits CHAABI LLD & WAFA LLD.
+ */
+export function buildRepairOutlookBodyHtml(params: {
+  matricule: string;
+  natureIntervention: string;
+  tireReference?: string | null;
+  kilometrage: number | string;
+  affectation?: string | null;
+  conducteur: string;
+  telephone: string;
+  isReminder?: boolean;
+  awaitingResponse?: boolean;
+}): string {
+  const plate = cleanText(params.matricule);
+  const intervention = cleanText(params.natureIntervention);
+  const tireRef = cleanText(params.tireReference);
+  const affectationLabel = cleanText(params.affectation) || 'Non renseignée';
+  const driver = cleanText(params.conducteur);
+  const phone = cleanText(params.telephone);
+  const kmFormatted = formatMessageKilometrage(params.kilometrage);
 
-  lines.push(
-    '',
-    `Kilométrage : ${formatMessageKilometrage(params.kilometrage)}`,
-    '',
-    `Affectation du véhicule : ${affectationLabel}`,
-    '',
-    `Conducteur : ${driver}`,
-    '',
-    `N° Tél. : ${phone}`,
-    '',
-    'Cordialement.'
-  );
+  const intro = params.isReminder
+    ? params.awaitingResponse
+      ? `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente de votre réponse.`
+      : `Nous nous permettons de vous relancer concernant la demande d'entretien/réparation du véhicule ${plate}, pour laquelle nous restons dans l'attente du bon de commande.`
+    : `Nous avons l'honneur de vous demander de bien vouloir intervenir pour effectuer l'entretien/la réparation du véhicule ${plate}.`;
 
-  return lines.join('\n');
+  const tireSuffixHtml =
+    isTireChangeMessageIntervention(intervention) && tireRef
+      ? `&nbsp;&nbsp;&nbsp;<strong>Réf. : ${escapeHtml(tireRef)}</strong>`
+      : '';
+
+  return [
+    '<!DOCTYPE html>',
+    '<html lang="fr">',
+    '<head><meta charset="UTF-8"></head>',
+    '<body style="margin:0;padding:0;font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000000;line-height:1.35;">',
+    '<p style="margin:0 0 12pt 0;">Bonjour,</p>',
+    `<p style="margin:0 0 12pt 0;">${escapeHtml(intro)}</p>`,
+    '<ul style="margin:0 0 12pt 24pt;padding:0 0 0 14pt;list-style-type:disc;">',
+    `<li style="margin:0 0 2pt 0;"><strong>Entretien demandé :</strong> ${escapeHtml(intervention)}${tireSuffixHtml}</li>`,
+    `<li style="margin:0 0 2pt 0;"><strong>Kilométrage :</strong> ${escapeHtml(kmFormatted)}</li>`,
+    `<li style="margin:0 0 2pt 0;"><strong>Affectation du véhicule :</strong> ${escapeHtml(affectationLabel)}</li>`,
+    `<li style="margin:0 0 2pt 0;"><strong>Conducteur :</strong> ${escapeHtml(driver)}</li>`,
+    `<li style="margin:0;"><strong>N° Tél. :</strong> ${escapeHtml(phone)}</li>`,
+    '</ul>',
+    '<p style="margin:0;">Cordialement.</p>',
+    '</body>',
+    '</html>',
+  ].join('\r\n');
 }
 
 /**
