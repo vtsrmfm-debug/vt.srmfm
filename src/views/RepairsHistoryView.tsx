@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Archive, Download, Eye, FileText, Search } from 'lucide-react';
+import { Archive, Download, Eye, FileText, Search, Trash2 } from 'lucide-react';
 import type { RepairRequest } from '../types';
 import {
   formatDateTimeFR,
@@ -11,16 +11,41 @@ import {
 interface RepairsHistoryViewProps {
   requests: RepairRequest[];
   onOpenDetail: (id: number) => void;
+  onRefresh: () => Promise<void>;
 }
 
 export function RepairsHistoryView({
   requests,
   onOpenDetail,
+  onRefresh,
 }: RepairsHistoryViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState<'ALL' | 'CHAABI LLD' | 'WAFA LLD' | 'M-ROUGE'>('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [deletingRequest, setDeletingRequest] = useState<RepairRequest | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deletingRequest) return;
+    setDeletingBusy(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/repairs/${deletingRequest.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setDeletingRequest(null);
+        await onRefresh();
+      } else {
+        const data = await res.json().catch(() => null);
+        setDeleteError(data?.error || 'Impossible de supprimer cette demande.');
+      }
+    } catch {
+      setDeleteError('Erreur de connexion au serveur.');
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
 
   const closedRequests = useMemo(
     () => requests.filter((r) => r.status === 'CLOTUREE'),
@@ -236,14 +261,28 @@ export function RepairsHistoryView({
                         </div>
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onOpenDetail(r.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Détails
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(r.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Détails
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingRequest(r);
+                            }}
+                            title="Supprimer"
+                            aria-label={`Supprimer la demande ${r.request_number}`}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -253,6 +292,51 @@ export function RepairsHistoryView({
           </div>
         )}
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {deletingRequest && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="animate-modal-in bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-semibold text-slate-900">
+              Supprimer la demande clôturée {deletingRequest.request_number} ?
+            </h3>
+            <p className="text-sm text-slate-600">
+              Cette action supprimera définitivement cette demande archivée pour{' '}
+              <strong className="font-mono-tabular">{deletingRequest.matricule}</strong> ainsi que ses documents associés.
+            </p>
+            {deleteError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-800 text-xs rounded-lg">
+                {deleteError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeletingRequest(null);
+                }}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingBusy ? 'Suppression...' : 'Supprimer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

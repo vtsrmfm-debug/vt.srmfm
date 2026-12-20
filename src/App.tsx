@@ -756,6 +756,7 @@ export default function App() {
                 <RepairsHistoryView
                   requests={repairRequests}
                   onOpenDetail={(id) => setDetailRepairId(id)}
+                  onRefresh={fetchRepairs}
                 />
               )}
 
