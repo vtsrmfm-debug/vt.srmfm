@@ -364,11 +364,11 @@ function getRecipientsForOwner(owner: string, settings: SyncSettingsPayload): Re
 
 function buildMailto(cfg: RepairRecipientConfig, subject: string, body: string): string {
   const params: string[] = [];
-  if (cfg.cc.length > 0) params.push(`cc=${encodeURIComponent(cfg.cc.join(','))}`);
-  if (cfg.bcc.length > 0) params.push(`bcc=${encodeURIComponent(cfg.bcc.join(','))}`);
+  if (cfg.cc.length > 0) params.push(`cc=${encodeURIComponent(cfg.cc.join(';'))}`);
+  if (cfg.bcc.length > 0) params.push(`bcc=${encodeURIComponent(cfg.bcc.join(';'))}`);
   params.push(`subject=${encodeURIComponent(subject)}`);
   params.push(`body=${encodeURIComponent(body.replace(/\r?\n/g, '\r\n'))}`);
-  return `mailto:${cfg.to.join(',')}?${params.join('&')}`;
+  return `mailto:${cfg.to.join(';')}?${params.join('&')}`;
 }
 
 function buildOutlookWeb(cfg: RepairRecipientConfig, subject: string, body: string): string {

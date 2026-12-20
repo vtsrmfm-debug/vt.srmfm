@@ -292,13 +292,13 @@ export function buildRepairMailtoUrl(params: {
   subject: string;
   body: string;
 }): string {
-  const to = params.recipients.join(',');
+  const to = params.recipients.join(';');
   const queryParts: string[] = [];
   if (params.cc && params.cc.length > 0) {
-    queryParts.push(`cc=${encodeURIComponent(params.cc.join(','))}`);
+    queryParts.push(`cc=${encodeURIComponent(params.cc.join(';'))}`);
   }
   if (params.bcc && params.bcc.length > 0) {
-    queryParts.push(`bcc=${encodeURIComponent(params.bcc.join(','))}`);
+    queryParts.push(`bcc=${encodeURIComponent(params.bcc.join(';'))}`);
   }
   queryParts.push(`subject=${encodeURIComponent(params.subject)}`);
   queryParts.push(
